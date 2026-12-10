@@ -2,8 +2,8 @@ package app
 
 import (
 	"strconv"
-	"time"
 	"testing"
+	"time"
 
 	"github.com/rpagliuca/bux/internal/banco"
 )
@@ -20,13 +20,13 @@ func TestEdicao(t *testing.T) {
 	if _, err := a.AlterarConta(eu, c.ID, AlteracaoConta{DiaVencimento: p(40)}); err == nil {
 		t.Error("dia 40 aceito")
 	}
-	c, err = a.AlterarConta(eu, c.ID, AlteracaoConta{DiaAlvo: p(5), DiaVencimento: p(0)})
-	if err != nil || c.DiaVencimento != nil || *c.DiaAlvo != 5 {
+	c, err = a.AlterarConta(eu, c.ID, AlteracaoConta{DiaAlvo: p(5), DiaVencimento: p(0), TetoCentavos: p(int64(10000))})
+	if err != nil || c.DiaVencimento != nil || *c.DiaAlvo != 5 || *c.TetoCentavos != 10000 {
 		t.Fatalf("alterar conta: %+v %v", c, err)
 	}
 
 	o, err := a.CriarOcorrencia(eu, NovaOcorrencia{ContaID: c.ID, Competencia: "2026-03", Vencimento: "2026-03-12", ValorCentavos: p(int64(9000))})
-	if err != nil || o.Status != "a_pagar" || o.Vencimento.Format("02") != "12" {
+	if err != nil || o.Status != "a_pagar" || o.Vencimento.Format("02") != "12" || o.ContaTeto == nil || *o.ContaTeto != 10000 {
 		t.Fatalf("lançar: %+v %v", o, err)
 	}
 	if _, err := a.CriarOcorrencia(eu, NovaOcorrencia{ContaID: c.ID, Competencia: "2026-03"}); err == nil {

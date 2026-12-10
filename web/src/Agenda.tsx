@@ -69,6 +69,7 @@ export default function Agenda() {
   const aPagar = lista.filter((o) => o.status === "a_pagar")
   const atrasadas = aPagar.filter((o) => (prazo(o) ?? "9") < hoje())
   const em7 = diaLocal(new Date(Date.now() + 7 * 864e5))
+  const acimaDoTeto = lista.filter((o) => o.conta_teto != null && o.valor_centavos != null && o.valor_centavos > o.conta_teto && o.status !== "cancelado")
   const proximas = aPagar.filter((o) => { const p = prazo(o); return p != null && p >= hoje() && p <= em7 })
 
   async function alterar(o: Ocorrencia, alt: Record<string, unknown>) {
@@ -118,10 +119,11 @@ export default function Agenda() {
         </label>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
         <Cartao titulo="A pagar" valor={centavos(soma((o) => o.status === "a_pagar"))} detalhe={`${aPagar.length} contas`} />
         <Cartao titulo="Atrasadas" valor={String(atrasadas.length)} detalhe={centavos(atrasadas.reduce((s, o) => s + (o.valor_centavos ?? 0), 0))} alerta={atrasadas.length > 0} />
         <Cartao titulo="Vencem em 7 dias" valor={String(proximas.length)} detalhe={centavos(proximas.reduce((s, o) => s + (o.valor_centavos ?? 0), 0))} />
+        <Cartao titulo="Acima do teto" valor={String(acimaDoTeto.length)} detalhe={acimaDoTeto.map((o) => o.conta).join(", ") || "teto na aba Contas"} alerta={acimaDoTeto.length > 0} />
         <Cartao titulo="Pago" valor={centavos(soma((o) => o.status === "pago"))} detalhe={`${lista.filter((o) => o.status === "pago").length} contas`} />
         <Cartao titulo="Pago por terceiros" valor={centavos(soma((o) => o.status === "pago_por_terceiro"))} detalhe={`${lista.filter((o) => o.status === "pago_por_terceiro").length} contas`} />
       </div>
@@ -221,6 +223,9 @@ function Linha({ o, atrasada, alterar, editar, selecionada, marcar, anterior }: 
       </td>
       <td className="num px-3 py-1.5 text-right">
         {centavos(o.valor_centavos)}
+        {o.conta_teto != null && o.valor_centavos != null && o.valor_centavos > o.conta_teto && (
+          <div className="text-[10px] font-semibold text-rose-600" title="Teto definido na aba Contas">acima do teto ({centavos(o.conta_teto)})</div>
+        )}
         {anterior != null && o.valor_centavos != null && anterior !== o.valor_centavos && (() => {
           const d = (o.valor_centavos - anterior) / anterior
           if (Math.abs(d) < 0.05) return null

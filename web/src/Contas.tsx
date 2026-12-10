@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { api, type Conta } from "./api"
+import { api, centavos, lerValor, type Conta } from "./api"
 import { ContasHledger } from "./Edicao"
 
 type Campo = "nome" | "conta_hledger" | "tags" | "dia_vencimento" | "dia_alvo" | "observacoes"
@@ -51,7 +51,7 @@ export default function Contas() {
       <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
         <table className="w-full text-sm">
           <thead className="bg-zinc-100 text-left text-xs uppercase text-zinc-500 dark:bg-zinc-900">
-            <tr><th className="px-3 py-2">Conta</th><th className="px-3 py-2">hledger</th><th className="px-3 py-2">Tags</th><th className="px-3 py-2 w-16">Vcto</th><th className="px-3 py-2 w-16">Alvo</th><th className="px-3 py-2">Obs.</th><th className="px-3 py-2">Ativa</th></tr>
+            <tr><th className="px-3 py-2">Conta</th><th className="px-3 py-2">hledger</th><th className="px-3 py-2">Tags</th><th className="px-3 py-2 w-16">Vcto</th><th className="px-3 py-2 w-16">Alvo</th><th className="px-3 py-2" title="Teto mensal: acima dele a agenda e a grade avisam">Teto</th><th className="px-3 py-2">Obs.</th><th className="px-3 py-2">Ativa</th></tr>
           </thead>
           <tbody>
             {visiveis.map((c) => (
@@ -61,6 +61,17 @@ export default function Contas() {
                 <td className="px-2 py-1">{campo(c, "tags", "font-mono text-xs")}</td>
                 <td className="px-2 py-1">{campo(c, "dia_vencimento", "num w-12")}</td>
                 <td className="px-2 py-1">{campo(c, "dia_alvo", "num w-12")}</td>
+                <td className="px-2 py-1">
+                  <input key={`${c.id}-teto-${c.teto_centavos ?? ""}`} defaultValue={c.teto_centavos != null ? centavos(c.teto_centavos).replace("R$", "").trim() : ""} placeholder="—"
+                    onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+                    onBlur={(e) => {
+                      const t = e.target.value.trim()
+                      const v = t === "" ? 0 : lerValor(t)
+                      if (v == null) return setErro(`${c.nome}: teto inválido`)
+                      if (v !== (c.teto_centavos ?? 0)) alterar(c, { teto_centavos: v })
+                    }}
+                    className="num w-24 rounded border border-transparent bg-transparent px-1 py-0.5 hover:border-zinc-300 focus:border-zinc-300 dark:hover:border-zinc-700" />
+                </td>
                 <td className="px-2 py-1">{campo(c, "observacoes", "text-xs")}</td>
                 <td className="px-3 py-1"><input type="checkbox" checked={c.ativa} onChange={() => alterar(c, { ativa: !c.ativa })} /></td>
               </tr>

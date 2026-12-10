@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { api, centavos, mesAtual, nomeMes, somarMes, STATUS, type Ocorrencia } from "./api"
-import { EditarOcorrencia } from "./Edicao"
+import { EditarOcorrencia, LancarConta } from "./Edicao"
 
 // Cor de fundo por status (como a planilha): só o estado tem cor.
 const FUNDO: Record<string, string> = {
@@ -18,6 +18,7 @@ export default function Grade() {
   const [busca, setBusca] = useState("")
   const [soComAPagar, setSoComAPagar] = useState(false)
   const [editando, setEditando] = useState<Ocorrencia | null>(null)
+  const [lancar, setLancar] = useState<{ mes: string; contaId: number } | null>(null)
   const [erro, setErro] = useState("")
   const inicio = somarMes(fim, -n + 1)
   const meses = useMemo(() => Array.from({ length: n }, (_, i) => somarMes(inicio, i)), [inicio, n])
@@ -77,9 +78,9 @@ export default function Grade() {
                 {meses.map((c) => {
                   const o = m.get(c)
                   return (
-                    <td key={c} className={`num cursor-pointer whitespace-nowrap px-2 py-1 text-right hover:outline hover:outline-1 ${o ? FUNDO[o.status] ?? "" : ""}`}
-                      title={o ? `${STATUS[o.status]?.rotulo ?? o.status}${o.pagador ? " · " + o.pagador : ""}${o.observacao ? " · " + o.observacao : ""}` : "sem lançamento"}
-                      onClick={() => o && setEditando(o)}>
+                    <td key={c} className={`num cursor-pointer whitespace-nowrap px-2 py-1 text-right hover:outline hover:outline-1 ${o ? FUNDO[o.status] ?? "" : ""} ${o && o.conta_teto != null && o.valor_centavos != null && o.valor_centavos > o.conta_teto ? "font-bold text-rose-700 dark:text-rose-300" : ""}`}
+                      title={o ? `${STATUS[o.status]?.rotulo ?? o.status}${o.pagador ? " · " + o.pagador : ""}${o.observacao ? " · " + o.observacao : ""}` : "sem lançamento: clique para lançar"}
+                      onClick={() => (o ? setEditando(o) : setLancar({ mes: c, contaId: [...m.values()][0].conta_id }))}>
                       {o ? (o.valor_centavos != null ? centavos(o.valor_centavos).replace("R$", "").trim() : "·") : ""}
                     </td>
                   )
@@ -105,7 +106,8 @@ export default function Grade() {
           </tfoot>
         </table>
       </div>
-      <p className="text-xs text-zinc-500">{linhas.length} contas. Clique numa célula para editar; para lançar um mês vazio, use “+ Lançar conta” na Agenda.</p>
+      <p className="text-xs text-zinc-500">{linhas.length} contas. Clique numa célula para editar, ou numa vazia para lançar aquela conta naquele mês. Em vermelho: acima do teto.</p>
+      {lancar && <LancarConta mes={lancar.mes} contaId={lancar.contaId} existentes={new Set()} fechar={() => setLancar(null)} criado={() => carregar()} />}
       {editando && <EditarOcorrencia o={editando} fechar={() => setEditando(null)} salvo={() => carregar()} />}
     </div>
   )

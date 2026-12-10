@@ -119,6 +119,7 @@ type AlteracaoConta struct {
 	Ativa         *bool   `json:"ativa,omitempty"`
 	Tags          *string `json:"tags,omitempty"`
 	Observacoes   *string `json:"observacoes,omitempty"`
+	TetoCentavos  *int64  `json:"teto_centavos,omitempty"` // 0 limpa
 }
 
 func contaMudancas(antes, depois banco.Conta) Mudancas {
@@ -141,6 +142,13 @@ func contaMudancas(antes, depois banco.Conta) Mudancas {
 	cmp("ativa", antes.Ativa, depois.Ativa)
 	cmp("tags", antes.Tags, depois.Tags)
 	cmp("observacoes", antes.Observacoes, depois.Observacoes)
+	teto := func(p *int64) any {
+		if p == nil {
+			return nil
+		}
+		return *p
+	}
+	cmp("teto_centavos", teto(antes.TetoCentavos), teto(depois.TetoCentavos))
 	return m
 }
 
@@ -219,6 +227,15 @@ func aplicarConta(c *banco.Conta, alt AlteracaoConta) error {
 	}
 	if alt.Observacoes != nil {
 		c.Observacoes = *alt.Observacoes
+	}
+	if alt.TetoCentavos != nil {
+		if *alt.TetoCentavos < 0 {
+			return errors.New("teto: valor positivo, ou 0 para tirar")
+		}
+		c.TetoCentavos = alt.TetoCentavos
+		if *alt.TetoCentavos == 0 {
+			c.TetoCentavos = nil
+		}
 	}
 	if c.Nome == "" {
 		return errors.New("informe o nome")

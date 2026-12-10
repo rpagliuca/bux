@@ -10,9 +10,9 @@ import (
 )
 
 var (
-	reInicio    = regexp.MustCompile(`(?i)<STMTTRN>`)
-	reFim       = regexp.MustCompile(`(?i)</STMTTRN>|</BANKTRANLIST>`)
-	reCampo     = regexp.MustCompile(`(?is)<(DTPOSTED|TRNAMT|FITID|MEMO|NAME)>([^<\r\n]*)`)
+	reInicio = regexp.MustCompile(`(?i)<STMTTRN>`)
+	reFim    = regexp.MustCompile(`(?i)</STMTTRN>|</BANKTRANLIST>`)
+	reCampo  = regexp.MustCompile(`(?is)<(DTPOSTED|TRNAMT|FITID|MEMO|NAME)>([^<\r\n]*)`)
 )
 
 // OFXParaCSV converte um extrato OFX (SGML ou XML) no CSV que as regras de

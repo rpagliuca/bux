@@ -20,10 +20,10 @@ type Posting struct {
 
 // Transacao é uma transação livre do hledger (transferência, ativo, ajuste, saldo inicial).
 type Transacao struct {
-	Data        string       `json:"data"` // AAAA-MM-DD
-	Descricao   string       `json:"descricao"`
+	Data        string    `json:"data"` // AAAA-MM-DD
+	Descricao   string    `json:"descricao"`
 	Lancamentos []Posting `json:"lancamentos"`
-	Comentario  string       `json:"comentario,omitempty"`
+	Comentario  string    `json:"comentario,omitempty"`
 }
 
 // ArquivoManual é onde as transações livres são gravadas.

@@ -109,12 +109,14 @@ export function EditarOcorrencia({ o, fechar, salvo }: { o: Ocorrencia; fechar: 
 }
 
 /** Lança uma conta no mês: recorrente que ainda não está nele, ou nova. */
-export function LancarConta({ mes, existentes, fechar, criado }: { mes: string; existentes: Set<number>; fechar: () => void; criado: (o: Ocorrencia) => void }) {
+export function LancarConta({ mes, contaId, existentes, fechar, criado }: { mes: string; contaId?: number; existentes: Set<number>; fechar: () => void; criado: (o: Ocorrencia) => void }) {
   const [contas, setContas] = useState<Conta[]>([])
   const [modo, setModo] = useState<"existente" | "nova">("existente")
   const [f, setF] = useState({ conta_id: "", nova_conta: "", conta_hledger: "", recorrente: false, vencimento: "", data_alvo: "", valor: "", status: "a_pagar", observacao: "" })
   const [erro, setErro] = useState("")
   useEffect(() => { api.contas().then(setContas).catch((e) => setErro(String(e))) }, [])
+  // Vindo da grade, a conta já vem escolhida (com os dias dela).
+  useEffect(() => { if (contaId && contas.length) escolher(String(contaId)) }, [contaId, contas.length]) // eslint-disable-line react-hooks/exhaustive-deps
   const livres = contas.filter((c) => !existentes.has(c.id)).sort((a, b) => Number(b.ativa) - Number(a.ativa) || a.nome.localeCompare(b.nome))
   const muda = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setF({ ...f, [k]: e.target.type === "checkbox" ? (e.target as HTMLInputElement).checked : e.target.value })

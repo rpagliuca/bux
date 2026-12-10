@@ -14,6 +14,7 @@ export type Ocorrencia = {
   pago_em: string | null
   origem: string
   observacao: string
+  conta_teto: number | null
 }
 
 export type Conta = {
@@ -25,6 +26,7 @@ export type Conta = {
   ativa: boolean
   tags: string
   observacoes: string
+  teto_centavos: number | null
 }
 
 export type Series = { periodos: string[]; series: { conta: string; valores: number[]; total: number }[] | null }
