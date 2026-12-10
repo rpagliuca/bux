@@ -105,7 +105,8 @@ func (a *App) ApagarOcorrencia(ctx context.Context, id int64) (err error) {
 	defer a.mu.Unlock()
 	o, err := a.Banco.Obter(id)
 	defer func() {
-		a.Registrar(ctx, "apagar_ocorrencia", o.ContaNome+" "+o.Competencia, fmt.Sprintf("ocorrencia:%d", id), diferencas(o, banco.Ocorrencia{}), "", err)
+		estado, _ := json.Marshal(o)
+		a.Registrar(ctx, "apagar_ocorrencia", o.ContaNome+" "+o.Competencia, fmt.Sprintf("ocorrencia:%d", id), diferencas(o, banco.Ocorrencia{}), prefixoEstado+string(estado), err)
 	}()
 	if err != nil {
 		return err
@@ -271,10 +272,75 @@ func (a *App) Desfazer(ctx context.Context, eventoID int64) (banco.Ocorrencia, e
 		return banco.Ocorrencia{}, banco.ErrNaoEncontrada
 	}
 	e := l[0]
-	if e.Operacao != "alterar_ocorrencia" || e.Erro != "" || !strings.HasPrefix(e.Ref, "ocorrencia:") || e.Mudancas == "" {
-		return banco.Ocorrencia{}, errors.New("só dá para desfazer uma alteração de conta do mês que deu certo")
+	if e.Erro != "" {
+		return banco.Ocorrencia{}, errors.New("essa operação falhou; não há o que desfazer")
 	}
-	id, _ := strconv.ParseInt(strings.TrimPrefix(e.Ref, "ocorrencia:"), 10, 64)
+	refID := func(prefixo string) int64 {
+		n, _ := strconv.ParseInt(strings.TrimPrefix(e.Ref, prefixo), 10, 64)
+		return n
+	}
+	switch e.Operacao {
+	case "alterar_ocorrencia":
+	case "criar_ocorrencia":
+		return banco.Ocorrencia{}, a.ApagarOcorrencia(ctx, refID("ocorrencia:"))
+	case "apagar_ocorrencia":
+		if !strings.HasPrefix(e.Detalhe, prefixoEstado) {
+			return banco.Ocorrencia{}, errors.New("esse apagamento é de antes do bux guardar o estado; não dá para restaurar")
+		}
+		var o banco.Ocorrencia
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(e.Detalhe, prefixoEstado)), &o); err != nil {
+			return o, err
+		}
+		return a.restaurarOcorrencia(ctx, o)
+	case "alterar_conta":
+		var m map[string][2]any
+		if err := json.Unmarshal([]byte(e.Mudancas), &m); err != nil || len(m) == 0 {
+			return banco.Ocorrencia{}, errors.New("nada a desfazer")
+		}
+		var alt AlteracaoConta
+		for campo, par := range m {
+			v := par[0]
+			s := ""
+			if v != nil {
+				s = fmt.Sprint(v)
+			}
+			num := func() *int {
+				n := 0
+				if f, ok := v.(float64); ok {
+					n = int(f)
+				}
+				return &n
+			}
+			switch campo {
+			case "nome":
+				alt.Nome = &s
+			case "conta_hledger":
+				alt.ContaHledger = &s
+			case "tags":
+				alt.Tags = &s
+			case "observacoes":
+				alt.Observacoes = &s
+			case "dia_vencimento":
+				alt.DiaVencimento = num()
+			case "dia_alvo":
+				alt.DiaAlvo = num()
+			case "ativa":
+				b, _ := v.(bool)
+				alt.Ativa = &b
+			case "teto_centavos":
+				n := int64(*num())
+				alt.TetoCentavos = &n
+			}
+		}
+		_, err := a.AlterarConta(ctx, refID("conta:"), alt)
+		return banco.Ocorrencia{}, err
+	default:
+		return banco.Ocorrencia{}, fmt.Errorf("não dá para desfazer %q pelo bux", e.Operacao)
+	}
+	if !strings.HasPrefix(e.Ref, "ocorrencia:") || e.Mudancas == "" {
+		return banco.Ocorrencia{}, errors.New("nada a desfazer")
+	}
+	id := refID("ocorrencia:")
 	var m map[string][2]any
 	if err := json.Unmarshal([]byte(e.Mudancas), &m); err != nil {
 		return banco.Ocorrencia{}, err
@@ -328,4 +394,33 @@ func validarLinha(campo, v string) error {
 		return fmt.Errorf("%s: sem quebra de linha", campo)
 	}
 	return nil
+}
+
+// prefixoEstado marca, no detalhe do histórico, o estado completo de uma ocorrência apagada.
+const prefixoEstado = "estado: "
+
+// restaurarOcorrencia recria uma ocorrência apagada (com id novo).
+func (a *App) restaurarOcorrencia(ctx context.Context, o banco.Ocorrencia) (n banco.Ocorrencia, err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	defer func() {
+		a.Registrar(ctx, "restaurar_ocorrencia", o.ContaNome+" "+o.Competencia, fmt.Sprintf("ocorrencia:%d", n.ID), diferencas(banco.Ocorrencia{}, o), fmt.Sprintf("restaurada (era ocorrencia:%d)", o.ID), err)
+	}()
+	if _, err = a.Banco.ObterConta(o.ContaID); err != nil {
+		return n, fmt.Errorf("a conta %q não existe mais", o.ContaNome)
+	}
+	if existe, err := a.Banco.ExisteOcorrencia(o.ContaID, o.Competencia); err != nil {
+		return n, err
+	} else if existe {
+		return n, fmt.Errorf("%s já tem lançamento em %s", o.ContaNome, o.Competencia)
+	}
+	o.ID = 0
+	id, err := a.Banco.SalvarOcorrencia(o)
+	if err != nil {
+		return n, err
+	}
+	if err = a.regravar(fmt.Sprintf("%s %s: restaurada", o.ContaNome, o.Competencia)); err != nil {
+		return n, err
+	}
+	return a.Banco.Obter(id)
 }

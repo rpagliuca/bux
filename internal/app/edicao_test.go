@@ -55,12 +55,33 @@ func TestEdicao(t *testing.T) {
 	if _, err := a.Banco.Obter(av.ID); err == nil {
 		t.Error("não apagou")
 	}
+	// Desfazer o apagamento recria; desfazer a criação apaga de novo.
+	h, _ = a.Historico(banco.FiltroHistorico{Ref: "ocorrencia:" + itoa(av.ID), Limite: 1})
+	r, err := a.Desfazer(eu, h[0].ID)
+	if err != nil || r.ContaID != av.ContaID || *r.ValorCentavos != 50000 {
+		t.Fatalf("restaurar: %+v %v", r, err)
+	}
+	h, _ = a.Historico(banco.FiltroHistorico{Limite: 1}) // restaurar_ocorrencia
+	if h[0].Operacao != "restaurar_ocorrencia" {
+		t.Fatalf("esperava restaurar_ocorrencia, veio %s", h[0].Operacao)
+	}
+	if err := a.ApagarOcorrencia(eu, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Desfazer alteração de conta.
+	hc, _ := a.Historico(banco.FiltroHistorico{Ref: "conta:" + itoa(c.ID), Limite: 1})
+	if _, err := a.Desfazer(eu, hc[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if cc, _ := a.Banco.ObterConta(c.ID); cc.DiaVencimento == nil || *cc.DiaVencimento != 10 || cc.TetoCentavos != nil {
+		t.Errorf("desfazer conta: %+v", cc)
+	}
 	todos, _ := a.Historico(banco.FiltroHistorico{})
 	ops := map[string]int{}
 	for _, e := range todos {
 		ops[e.Operacao]++
 	}
-	want := map[string]int{"criar_conta": 3, "alterar_conta": 2, "criar_ocorrencia": 3, "alterar_ocorrencia": 2, "apagar_ocorrencia": 1}
+	want := map[string]int{"criar_conta": 3, "alterar_conta": 3, "criar_ocorrencia": 3, "alterar_ocorrencia": 2, "apagar_ocorrencia": 2, "restaurar_ocorrencia": 1}
 	for k, v := range want {
 		if ops[k] != v {
 			t.Errorf("%s: %d, quero %d (%v)", k, ops[k], v, ops)

@@ -14,6 +14,7 @@ const OPERACOES: Record<string, string> = {
   criar_conta: "Criou conta",
   alterar_conta: "Alterou conta",
   lancar_transacao: "Lançou transação",
+  restaurar_ocorrencia: "Restaurou conta do mês",
 }
 const CAMPOS: Record<string, string> = {
   status: "status", valor_centavos: "valor", pago_em: "pago em", pagador: "quem paga",
@@ -46,7 +47,7 @@ export default function Historico() {
   useEffect(() => carregar(), [carregar])
 
   async function desfazer(e: Evento) {
-    if (!confirm(`Desfazer a alteração em ${e.alvo}?`)) return
+    if (!confirm(`Desfazer “${OPERACOES[e.operacao] ?? e.operacao}” em ${e.alvo}?`)) return
     try {
       await api.desfazer(e.id)
       carregar()
@@ -85,10 +86,10 @@ export default function Historico() {
                     {Object.entries(m).map(([c, [de, para]]) => (
                       <div key={c}><span className="text-zinc-500">{CAMPOS[c] ?? c}:</span> {valor(c, de)} → <b>{valor(c, para)}</b></div>
                     ))}
-                    {e.operacao !== "alterar_ocorrencia" && e.detalhe && <div className="whitespace-pre-wrap text-xs text-zinc-500">{e.detalhe}</div>}
+                    {e.operacao !== "alterar_ocorrencia" && e.operacao !== "apagar_ocorrencia" && e.detalhe && <div className="whitespace-pre-wrap text-xs text-zinc-500">{e.detalhe}</div>}
                     {e.operacao === "alterar_ocorrencia" && !e.erro && Object.keys(m).length === 0 && <div className="text-xs text-zinc-500">nada mudou</div>}
                     {e.erro && <div className="text-xs text-rose-700 dark:text-rose-300">falhou: {e.erro}</div>}
-                    {e.operacao === "alterar_ocorrencia" && !e.erro && e.ref && Object.keys(m).length > 0 && (
+                    {!e.erro && ((["alterar_ocorrencia", "alterar_conta"].includes(e.operacao) && Object.keys(m).length > 0) || e.operacao === "criar_ocorrencia" || (e.operacao === "apagar_ocorrencia" && e.detalhe.startsWith("estado: "))) && (
                       <button className="btn mt-1 !text-xs" onClick={() => desfazer(e)}>Desfazer</button>
                     )}
                   </td>
