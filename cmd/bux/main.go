@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -30,6 +31,7 @@ Uso:
   bux servir            -dados DIR [-endereco 127.0.0.1:8799] [-git] [-endereco-com-login 127.0.0.1:8800 -login login.json]
   bux mcp               -dados DIR [-git]                              servidor MCP (stdio)
   bux importar-extrato  -dados DIR [-simular] CONTA arquivo.csv         hledger import com regras/CONTA.rules
+  bux desfazer-geracao  -dados DIR AAAA-MM                             apaga as ocorrências geradas e não pagas do mês
   bux importar-planilha -banco bux.db -config config.json planilha.csv
   bux gerar-journal     -dados DIR                                     regrava journals/bux*.journal
   bux agenda            -banco bux.db [-de AAAA-MM] [-ate AAAA-MM] [-status a_pagar,pago] [-conta trecho]
@@ -49,6 +51,8 @@ func main() {
 		err = rodarMCP(os.Args[2:])
 	case "importar-extrato":
 		err = importarExtrato(os.Args[2:])
+	case "desfazer-geracao":
+		err = desfazerGeracao(os.Args[2:])
 	case "importar-planilha":
 		err = importarPlanilha(os.Args[2:])
 	case "gerar-journal":
@@ -143,6 +147,16 @@ func servir(args []string) error {
 		return err
 	}
 	defer a.Fechar()
+	go func() {
+		for {
+			if n, err := a.GerarMesesAbertos(); err != nil {
+				log.Printf("agenda: %v", err)
+			} else if n > 0 {
+				log.Printf("agenda: %d ocorrência(s) criada(s)", n)
+			}
+			time.Sleep(time.Hour)
+		}
+	}()
 	handler := servidor.Novo(a, web.Handler())
 	ouvir := map[string]http.Handler{*endereco: handler}
 	if *configLogin != "" {
@@ -163,6 +177,25 @@ func servir(args []string) error {
 		go func() { falhou <- http.ListenAndServe(e, h) }()
 	}
 	return <-falhou
+}
+
+func desfazerGeracao(args []string) error {
+	fs := flag.NewFlagSet("desfazer-geracao", flag.ExitOnError)
+	dados, bin, git := flagsDados(fs)
+	fs.Parse(args)
+	a, err := app.Abrir(*dados, *bin, *git)
+	if err != nil {
+		return err
+	}
+	defer a.Fechar()
+	for _, c := range fs.Args() {
+		n, err := a.DesfazerGeracao(c)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s: %d ocorrências apagadas\n", c, n)
+	}
+	return nil
 }
 
 func rodarMCP(args []string) error {

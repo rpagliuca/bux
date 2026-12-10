@@ -36,16 +36,6 @@ export default function Agenda() {
     }
   }
 
-  async function gerar() {
-    try {
-      const r = await api.gerarMes(mes)
-      carregar()
-      if (r.criadas === 0) setErro("Nenhuma conta ativa sem ocorrência neste mês.")
-    } catch (e) {
-      setErro(String(e))
-    }
-  }
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -54,7 +44,7 @@ export default function Agenda() {
           className="rounded-md border border-zinc-300 bg-white px-2 py-1 dark:border-zinc-700 dark:bg-zinc-900" />
         <button className="btn" onClick={() => setMes(somarMes(mes, 1))}>→</button>
         <button className="btn" onClick={() => setMes(mesAtual())}>Hoje</button>
-        <button className="btn" onClick={gerar}>Gerar agenda de {nomeMes(mes)}</button>
+        <span className="text-xs text-zinc-500" title="De hora em hora o bux cria, para cada conta ativa, a ocorrência do mês atual e do próximo, com o último valor como estimativa.">a agenda do mês atual e do próximo é criada sozinha</span>
         <label className="ml-auto flex items-center gap-2 text-sm">
           <input type="checkbox" checked={mostrarInativas} onChange={(e) => setMostrarInativas(e.target.checked)} /> mostrar canceladas
         </label>
@@ -80,7 +70,7 @@ export default function Agenda() {
           <tbody>
             {visiveis.map((o) => <Linha key={o.id} o={o} atrasada={o.status === "a_pagar" && (prazo(o) ?? "9") < hoje()} alterar={alterar} />)}
             {visiveis.length === 0 && (
-              <tr><td colSpan={7} className="px-3 py-6 text-center text-zinc-500">Sem ocorrências em {nomeMes(mes)}. Use “Gerar agenda”.</td></tr>
+              <tr><td colSpan={7} className="px-3 py-6 text-center text-zinc-500">Sem ocorrências em {nomeMes(mes)}.</td></tr>
             )}
           </tbody>
         </table>

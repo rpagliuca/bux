@@ -17,7 +17,7 @@ import (
 
 const instrucoes = `bux: finanças pessoais sobre o hledger. A agenda (contas recorrentes e a ocorrência de cada mês, com status) fica no banco do bux; as transações ficam no hledger. Valores em centavos nas ferramentas da agenda.
 Status: a_pagar, pago, sem_consumo, pago_por_terceiro, cancelado, previsao, desconhecido, em_cancelamento (pediu para cancelar; pode vir residual), em_contratacao (cobrança pode começar).
-Rotina: no começo do mês, gerar_mes; ao pagar, marcar_pago com o valor real e a data (gera a transação no hledger com a tag bux:<id>). "O que vence esta semana?": agenda com status a_pagar e o mês atual. Relatórios: relatorio_hledger (bal, is, bs, cf, reg...), só leitura.
+Rotina: a agenda do mês atual e do próximo é criada sozinha; ao pagar, marcar_pago com o valor real e a data (gera a transação no hledger com a tag bux:<id>). "O que vence esta semana?": agenda com status a_pagar e o mês atual. Relatórios: relatorio_hledger (bal, is, bs, cf, reg...), só leitura.
 Ao alterar algo, diga o que ficou gravado (conta, mês, status, valor).`
 
 // Ferramentas guarda o app.
@@ -33,7 +33,7 @@ func (f *Ferramentas) Servidor() *mcp.Server {
 	mcp.AddTool(s, &mcp.Tool{Name: "resumo_do_mes", Description: "Contagem e soma por status de uma competência, com quantas a_pagar estão atrasadas e quantas vencem em 7 dias."}, f.resumo)
 	mcp.AddTool(s, &mcp.Tool{Name: "marcar_pago", Description: "Marca uma ocorrência como paga, com o valor real (centavos) e a data do pagamento (AAAA-MM-DD; padrão hoje). Gera a transação no hledger."}, f.marcarPago)
 	mcp.AddTool(s, &mcp.Tool{Name: "alterar_ocorrencia", Description: "Altera status, valor (centavos), data de pagamento, pagador, contrapartida (conta do hledger de onde saiu o dinheiro) ou observação de uma ocorrência."}, f.alterar)
-	mcp.AddTool(s, &mcp.Tool{Name: "gerar_mes", Description: "Cria as ocorrências de uma competência (AAAA-MM) para as contas ativas que ainda não a têm, com o último valor como estimativa."}, f.gerarMes)
+	mcp.AddTool(s, &mcp.Tool{Name: "gerar_mes", Description: "Cria as ocorrências de uma competência (AAAA-MM; só o mês atual ou o próximo) para as contas ativas que ainda não a têm, com o último valor como estimativa. O servidor já faz isso sozinho de hora em hora."}, f.gerarMes)
 	mcp.AddTool(s, &mcp.Tool{Name: "listar_contas", Description: "Lista as contas recorrentes (boletos, faturas), com conta do hledger, dias de vencimento e alvo e se está ativa."}, f.contas)
 	mcp.AddTool(s, &mcp.Tool{Name: "relatorio_hledger", Description: "Roda um relatório do hledger, só leitura: comando (bal, is, bs, cf, reg, aregister, print, accounts, stats, payees, tags, activity...) e args (consulta e opções, como 'despesas --depth 3 -M -b 2025'). Devolve o texto."}, f.relatorio)
 	mcp.AddTool(s, &mcp.Tool{Name: "importar_extrato", Description: "Importa um extrato CSV com hledger import, usando as regras regras/<conta>.rules do diretório de dados; não duplica o que já foi importado. Use simular=true primeiro para ver as transações."}, f.importar)

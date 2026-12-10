@@ -315,3 +315,13 @@ func (b *Banco) AtivarConta(id int64, ativa bool) error {
 	}
 	return nil
 }
+
+// ApagarGeradas remove as ocorrências da competência criadas pela geração do
+// mês (origem "bux") que ainda não foram pagas.
+func (b *Banco) ApagarGeradas(competencia string) (int64, error) {
+	r, err := b.db.Exec(`DELETE FROM ocorrencias WHERE origem = 'bux' AND competencia = ? AND status != ?`, competencia, StatusPago)
+	if err != nil {
+		return 0, err
+	}
+	return r.RowsAffected()
+}

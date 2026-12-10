@@ -21,6 +21,7 @@ func Novo(a *app.App, frontend http.Handler) http.Handler {
 	mux.HandleFunc("GET /api/ocorrencias", s.ocorrencias)
 	mux.HandleFunc("PATCH /api/ocorrencias/{id}", s.alterar)
 	mux.HandleFunc("POST /api/meses/{competencia}", s.gerarMes)
+	mux.HandleFunc("DELETE /api/meses/{competencia}/geradas", s.desfazer)
 	mux.HandleFunc("GET /api/meses/{competencia}/resumo", s.resumo)
 	mux.HandleFunc("GET /api/contas", s.contas)
 	mux.HandleFunc("PATCH /api/contas/{id}", s.alterarConta)
@@ -243,4 +244,13 @@ func (s *servidor) conciliacao(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	responder(w, http.StatusOK, c)
+}
+
+func (s *servidor) desfazer(w http.ResponseWriter, r *http.Request) {
+	n, err := s.a.DesfazerGeracao(r.PathValue("competencia"))
+	if err != nil {
+		falhar(w, err)
+		return
+	}
+	responder(w, http.StatusOK, map[string]int64{"apagadas": n})
 }

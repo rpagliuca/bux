@@ -24,6 +24,7 @@ func p[T any](v T) *T { return &v }
 
 func TestGerarMesEPagar(t *testing.T) {
 	a := novo(t)
+	a.Agora = func() time.Time { return time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC) }
 	luz, _ := a.Banco.SalvarConta(banco.Conta{Nome: "Luz", ContaHledger: "despesas:casa:luz", DiaVencimento: p(31), DiaAlvo: p(25), Ativa: true})
 	escola, _ := a.Banco.SalvarConta(banco.Conta{Nome: "Escola", ContaHledger: "despesas:escola", DiaAlvo: p(5), Ativa: true})
 	a.Banco.SalvarConta(banco.Conta{Nome: "Antiga", Ativa: false})
@@ -52,6 +53,12 @@ func TestGerarMesEPagar(t *testing.T) {
 	if again, _ := a.GerarMes("2026-02"); len(again) != 0 {
 		t.Errorf("gerar de novo não duplica")
 	}
+	if _, err := a.GerarMes("2025-12"); err == nil {
+		t.Error("mês passado aceito")
+	}
+	if _, err := a.GerarMes("2026-03"); err == nil {
+		t.Error("mês distante aceito")
+	}
 	o, err := a.AlterarOcorrencia(luzFev.ID, Alteracao{Status: p("pago"), ValorCentavos: p(int64(13000)), PagoEm: p("2026-02-20")})
 	if err != nil || o.Contrapartida != ContrapartidaPadrao || o.PagoEm.Format("2006-01-02") != "2026-02-20" {
 		t.Fatalf("pagar: %+v %v", o, err)
@@ -63,8 +70,11 @@ func TestGerarMesEPagar(t *testing.T) {
 	if j := string(b); !strings.Contains(j, "2026-02-20 * Luz") || !strings.Contains(j, "R$ 130,00") {
 		t.Errorf("journal:\n%s", j)
 	}
+	if n, err := a.DesfazerGeracao("2026-02"); err != nil || n != 1 { // a luz já foi paga e fica
+		t.Errorf("desfazer: %d %v", n, err)
+	}
 	r, _ := a.ResumoDoMes("2026-02", time.Date(2026, 2, 21, 0, 0, 0, 0, time.UTC))
-	if len(r.PorStatus) != 2 {
+	if len(r.PorStatus) != 1 {
 		t.Errorf("resumo: %+v", r)
 	}
 }

@@ -29,7 +29,8 @@ type App struct {
 	Dados   string
 	Banco   *banco.Banco
 	Hledger hledger.Hledger
-	Git     bool // commit no diretório de dados a cada alteração
+	Git     bool             // commit no diretório de dados a cada alteração
+	Agora   func() time.Time // relógio (testes trocam)
 	mu      sync.Mutex
 }
 
@@ -39,7 +40,7 @@ func Abrir(dados, binarioHledger string, git bool) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &App{Dados: dados, Banco: b, Git: git,
+	return &App{Dados: dados, Banco: b, Git: git, Agora: time.Now,
 		Hledger: hledger.Hledger{Binario: binarioHledger, Journal: filepath.Join(dados, "principal.journal")}}, nil
 }
 
@@ -117,14 +118,40 @@ func (a *App) AlterarOcorrencia(id int64, alt Alteracao) (banco.Ocorrencia, erro
 	return a.Banco.Obter(id)
 }
 
+// MesesAbertos são as competências que a agenda cria sozinha: a atual e a próxima.
+func (a *App) MesesAbertos() (atual, proximo string) {
+	agora := a.Agora()
+	ini := time.Date(agora.Year(), agora.Month(), 1, 0, 0, 0, 0, time.UTC)
+	return ini.Format("2006-01"), ini.AddDate(0, 1, 0).Format("2006-01")
+}
+
+// GerarMesesAbertos cria a agenda do mês atual e do próximo (chamado de hora em hora pelo servidor).
+func (a *App) GerarMesesAbertos() (int, error) {
+	atual, proximo := a.MesesAbertos()
+	n := 0
+	for _, c := range []string{atual, proximo} {
+		l, err := a.GerarMes(c)
+		n += len(l)
+		if err != nil {
+			return n, err
+		}
+	}
+	return n, nil
+}
+
 // GerarMes cria as ocorrências da competência para as contas ativas que ainda
 // não a têm, com os dias da conta e, como estimativa, o último valor conhecido.
+// Só o mês atual e o próximo: mês passado é histórico, e mês distante criaria
+// estimativas sem base.
 func (a *App) GerarMes(competencia string) ([]banco.Ocorrencia, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	ini, err := time.Parse("2006-01", competencia)
 	if err != nil {
 		return nil, fmt.Errorf("competência: use AAAA-MM")
+	}
+	if atual, proximo := a.MesesAbertos(); competencia != atual && competencia != proximo {
+		return nil, fmt.Errorf("a agenda só é criada para o mês atual (%s) e o próximo (%s)", atual, proximo)
 	}
 	contas, err := a.Banco.Contas()
 	if err != nil {
@@ -195,6 +222,18 @@ func diaNoMes(ini time.Time, dia *int) *time.Time {
 	}
 	t := time.Date(ini.Year(), ini.Month(), d, 0, 0, 0, 0, time.UTC)
 	return &t
+}
+
+// DesfazerGeracao apaga as ocorrências criadas pelo bux (não pela importação)
+// na competência e ainda não pagas.
+func (a *App) DesfazerGeracao(competencia string) (int64, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	n, err := a.Banco.ApagarGeradas(competencia)
+	if err != nil || n == 0 {
+		return n, err
+	}
+	return n, a.regravar(fmt.Sprintf("agenda gerada de %s desfeita (%d ocorrências)", competencia, n))
 }
 
 // Regravar escreve os journals da agenda e faz commit (usado após importações).
