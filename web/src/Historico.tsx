@@ -13,6 +13,7 @@ const OPERACOES: Record<string, string> = {
   apagar_ocorrencia: "Apagou conta do mês",
   criar_conta: "Criou conta",
   alterar_conta: "Alterou conta",
+  lancar_transacao: "Lançou transação",
 }
 const CAMPOS: Record<string, string> = {
   status: "status", valor_centavos: "valor", pago_em: "pago em", pagador: "quem paga",

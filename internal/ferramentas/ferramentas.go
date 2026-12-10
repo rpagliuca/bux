@@ -45,7 +45,18 @@ func (f *Ferramentas) Servidor() *mcp.Server {
 	mcp.AddTool(s, &mcp.Tool{Name: "alterar_conta", Description: "Altera uma conta recorrente: nome, conta_hledger, dias de vencimento e alvo (0 limpa), ativa, tags, observacoes. Meses já lançados não mudam de data."}, f.alterarConta)
 	mcp.AddTool(s, &mcp.Tool{Name: "historico", Description: "Histórico de alterações (quem, quando, de onde, o que mudou), mais recentes primeiro; filtro opcional por ref, como ocorrencia:123 ou conta:5."}, f.historico)
 	mcp.AddTool(s, &mcp.Tool{Name: "desfazer", Description: "Desfaz uma alteração de conta do mês registrada no histórico (id do evento), voltando os campos ao valor de antes."}, f.desfazer)
+	mcp.AddTool(s, &mcp.Tool{Name: "lancar_transacao", Description: "Grava uma transação livre do hledger em manual.journal (transferência entre contas, compra de ativo, saldo inicial, ajuste): data AAAA-MM-DD, descrição e lançamentos [{conta, valor_centavos}]; os valores somam zero ou um fica sem valor. Conferida com hledger check antes de gravar."}, f.lancarTransacao)
 	return s
+}
+
+// TextoTransacao devolve o que foi gravado.
+type TextoTransacao struct {
+	Texto string `json:"texto"`
+}
+
+func (f *Ferramentas) lancarTransacao(ctx context.Context, req *mcp.CallToolRequest, in app.Transacao) (*mcp.CallToolResult, TextoTransacao, error) {
+	txt, err := f.a.LancarTransacao(autor(ctx, req), in)
+	return nil, TextoTransacao{txt}, err
 }
 
 func (f *Ferramentas) lancar(ctx context.Context, req *mcp.CallToolRequest, in app.NovaOcorrencia) (*mcp.CallToolResult, servidor.OcorrenciaJSON, error) {

@@ -33,6 +33,7 @@ func Novo(a *app.App, frontend http.Handler) http.Handler {
 	mux.HandleFunc("GET /api/extratos/regras", s.regras)
 	mux.HandleFunc("GET /api/meses", s.meses)
 	mux.HandleFunc("GET /api/eu", s.eu)
+	mux.HandleFunc("POST /api/transacoes", s.lancarTransacao)
 	mux.HandleFunc("POST /api/extratos", s.importarExtrato)
 	mux.HandleFunc("POST /api/meses/{competencia}", s.gerarMes)
 	mux.HandleFunc("GET /api/historico", s.historico)
@@ -439,4 +440,18 @@ func (s *servidor) meses(w http.ResponseWriter, r *http.Request) {
 // eu diz quem está usando: o e-mail do login, ou vazio no endereço sem login.
 func (s *servidor) eu(w http.ResponseWriter, r *http.Request) {
 	responder(w, http.StatusOK, map[string]string{"email": r.Header.Get("X-Bux-Email")})
+}
+
+func (s *servidor) lancarTransacao(w http.ResponseWriter, r *http.Request) {
+	var t app.Transacao
+	if err := json.NewDecoder(r.Body).Decode(&t); err != nil {
+		falhar(w, err)
+		return
+	}
+	txt, err := s.a.LancarTransacao(ctx(r), t)
+	if err != nil {
+		falhar(w, err)
+		return
+	}
+	responder(w, http.StatusCreated, map[string]string{"texto": txt})
 }

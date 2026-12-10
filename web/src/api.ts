@@ -57,6 +57,7 @@ export const api = {
   criarConta: (c: Record<string, unknown>) => req<Conta>("/api/contas", { method: "POST", body: JSON.stringify(c) }),
   alterarConta: (id: number, c: Record<string, unknown>) => req<Conta>(`/api/contas/${id}`, { method: "PATCH", body: JSON.stringify(c) }),
   desfazer: (evento: number) => req<Ocorrencia>(`/api/historico/${evento}/desfazer`, { method: "POST" }),
+  lancarTransacao: (t: Record<string, unknown>) => req<{ texto: string }>("/api/transacoes", { method: "POST", body: JSON.stringify(t) }),
   eu: () => req<{ email: string }>("/api/eu"),
   meses: (de: string, ate: string) => req<Mes[]>(`/api/meses?${qs({ de, ate })}`),
   regrasExtrato: () => req<string[]>("/api/extratos/regras"),
