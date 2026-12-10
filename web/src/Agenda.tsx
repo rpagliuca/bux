@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { api, centavos, lerValor, mesAtual, nomeMes, somarMes, STATUS, type Ocorrencia } from "./api"
+import { api, centavos, diaLocal, lerValor, mesAtual, nomeMes, somarMes, STATUS, type Ocorrencia } from "./api"
 import { EditarOcorrencia, LancarConta } from "./Edicao"
 
-const hoje = () => new Date().toISOString().slice(0, 10)
+const hoje = () => diaLocal()
 const prazo = (o: Ocorrencia) => o.data_alvo ?? o.vencimento
 const diaMes = (d: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : "–")
 
@@ -68,7 +68,7 @@ export default function Agenda() {
   const soma = (f: (o: Ocorrencia) => boolean) => lista.filter(f).reduce((s, o) => s + (o.valor_centavos ?? 0), 0)
   const aPagar = lista.filter((o) => o.status === "a_pagar")
   const atrasadas = aPagar.filter((o) => (prazo(o) ?? "9") < hoje())
-  const em7 = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10)
+  const em7 = diaLocal(new Date(Date.now() + 7 * 864e5))
   const proximas = aPagar.filter((o) => { const p = prazo(o); return p != null && p >= hoje() && p <= em7 })
 
   async function alterar(o: Ocorrencia, alt: Record<string, unknown>) {

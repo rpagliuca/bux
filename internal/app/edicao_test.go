@@ -2,6 +2,7 @@ package app
 
 import (
 	"strconv"
+	"time"
 	"testing"
 
 	"github.com/rpagliuca/bux/internal/banco"
@@ -68,3 +69,15 @@ func TestEdicao(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+func TestHojeLocal(t *testing.T) {
+	a := novo(t)
+	sp := time.FixedZone("BRT", -3*3600)
+	a.Agora = func() time.Time { return time.Date(2026, 12, 31, 22, 30, 0, 0, sp) } // já é 01/01 em UTC
+	if h := a.Hoje().Format("2006-01-02"); h != "2026-12-31" {
+		t.Errorf("hoje = %s", h)
+	}
+	if atual, _ := a.MesesAbertos(); atual != "2026-12" {
+		t.Errorf("mês atual = %s", atual)
+	}
+}

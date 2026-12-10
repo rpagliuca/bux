@@ -125,7 +125,7 @@ func (a *App) AlterarOcorrencia(ctx context.Context, id int64, alt Alteracao) (o
 			o.Contrapartida = ContrapartidaPadrao
 		}
 		if o.PagoEm == nil && alt.Status != nil {
-			hoje := time.Now().UTC().Truncate(24 * time.Hour)
+			hoje := a.Hoje()
 			o.PagoEm = &hoje
 		}
 		if o.ValorCentavos == nil {
@@ -499,4 +499,11 @@ func mediana(vs []int64) int64 {
 	} else {
 		return (c[n/2-1] + c[n/2]) / 2
 	}
+}
+
+// Hoje é a data de hoje no fuso local (o dia do calendário de quem usa), à meia-noite UTC,
+// como as datas do banco. time.Now().UTC() erraria o dia depois das 21h no Brasil.
+func (a *App) Hoje() time.Time {
+	n := a.Agora()
+	return time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, time.UTC)
 }

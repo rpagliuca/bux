@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -146,12 +145,12 @@ type Lista struct {
 	Ocorrencias []servidor.OcorrenciaJSON `json:"ocorrencias"`
 }
 
-func mesAtual() string { return time.Now().Format("2006-01") }
+func (f *Ferramentas) mesAtual() string { return f.a.Hoje().Format("2006-01") }
 
 func (f *Ferramentas) agenda(_ context.Context, _ *mcp.CallToolRequest, in FiltroAgenda) (*mcp.CallToolResult, Lista, error) {
 	fl := banco.Filtro{De: in.De, Ate: in.Ate, Status: in.Status, Conta: in.Conta}
 	if fl.De == "" && fl.Ate == "" && fl.Conta == "" {
-		fl.De, fl.Ate = mesAtual(), mesAtual()
+		fl.De, fl.Ate = f.mesAtual(), f.mesAtual()
 	}
 	l, err := f.a.Banco.Ocorrencias(fl)
 	out := Lista{Ocorrencias: []servidor.OcorrenciaJSON{}}
@@ -169,9 +168,9 @@ type Competencia struct {
 func (f *Ferramentas) resumo(_ context.Context, _ *mcp.CallToolRequest, in Competencia) (*mcp.CallToolResult, app.Resumo, error) {
 	c := in.Competencia
 	if c == "" {
-		c = mesAtual()
+		c = f.mesAtual()
 	}
-	r, err := f.a.ResumoDoMes(c, time.Now().UTC().Truncate(24*time.Hour))
+	r, err := f.a.ResumoDoMes(c, f.a.Hoje())
 	return nil, r, err
 }
 
@@ -215,7 +214,7 @@ type Criadas struct {
 func (f *Ferramentas) gerarMes(ctx context.Context, req *mcp.CallToolRequest, in Competencia) (*mcp.CallToolResult, Criadas, error) {
 	c := in.Competencia
 	if c == "" {
-		c = mesAtual()
+		c = f.mesAtual()
 	}
 	l, err := f.a.GerarMes(autor(ctx, req), c)
 	out := Criadas{Criadas: []servidor.OcorrenciaJSON{}}

@@ -105,7 +105,12 @@ export const STATUS: Record<string, { rotulo: string; cor: string }> = {
   em_contratacao: { rotulo: "Em contratação", cor: "bg-teal-100 text-teal-900 dark:bg-teal-900/40 dark:text-teal-200" },
 }
 
-export const mesAtual = () => new Date().toISOString().slice(0, 7)
+/** Data local AAAA-MM-DD (toISOString daria o dia seguinte depois das 21h no Brasil). */
+export function diaLocal(d = new Date()) {
+  const p = (n: number) => String(n).padStart(2, "0")
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+export const mesAtual = () => diaLocal().slice(0, 7)
 export function somarMes(c: string, n: number) {
   const [a, m] = c.split("-").map(Number)
   const d = new Date(Date.UTC(a, m - 1 + n, 1))

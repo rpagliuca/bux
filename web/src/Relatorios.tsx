@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { api, lerValor } from "./api"
+import { api, diaLocal, lerValor } from "./api"
 import { ContasHledger } from "./Edicao"
 
 const ATALHOS = [
@@ -87,7 +87,7 @@ export default function Relatorios() {
 
 /** Transação livre do hledger: transferência, ativo, saldo inicial, ajuste. Vai para manual.journal. */
 function NovaTransacao({ fechar, gravada }: { fechar: () => void; gravada: () => void }) {
-  const [data, setData] = useState(new Date().toISOString().slice(0, 10))
+  const [data, setData] = useState(diaLocal())
   const [descricao, setDescricao] = useState("")
   const [linhas, setLinhas] = useState([{ conta: "", valor: "" }, { conta: "", valor: "" }])
   const [erro, setErro] = useState("")

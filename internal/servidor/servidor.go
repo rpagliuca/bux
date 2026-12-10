@@ -147,7 +147,7 @@ func (s *servidor) gerarMes(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *servidor) resumo(w http.ResponseWriter, r *http.Request) {
-	res, err := s.a.ResumoDoMes(r.PathValue("competencia"), time.Now().UTC().Truncate(24*time.Hour))
+	res, err := s.a.ResumoDoMes(r.PathValue("competencia"), s.a.Hoje())
 	if err != nil {
 		falhar(w, err)
 		return
