@@ -264,8 +264,10 @@ func (a *App) GerarMes(ctx context.Context, competencia string) (criadas []banco
 			case banco.StatusPagoPorTerceiro, banco.StatusPrevisao, banco.StatusEmCancelamento, banco.StatusEmContratacao:
 				o.Status, o.Pagador = ant.Status, ant.Pagador
 			}
-			if o.Status == banco.StatusPagoPorTerceiro { // não é conta sua: sem valor estimado
-				o.ValorCentavos, o.Observacao = nil, ""
+			// Paga por outra pessoa no mês passado: no mês novo fica a pagar, com quem paga, para lembrar
+			// a pessoa e marcar quando ela pagar (status pago por terceiro).
+			if o.Status == banco.StatusPagoPorTerceiro {
+				o.Status = banco.StatusAPagar
 			}
 		}
 		id, err := a.Banco.SalvarOcorrencia(o)

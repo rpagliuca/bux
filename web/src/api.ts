@@ -17,6 +17,7 @@ export type Ocorrencia = {
   conta_teto: number | null
   conta_ordem: number
   conta_modelo: string
+  conta_ativa: boolean
   lancamentos: string
 }
 

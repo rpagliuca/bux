@@ -48,8 +48,8 @@ func TestGerarMesEPagar(t *testing.T) {
 				t.Errorf("luz: %+v", o)
 			}
 		case "Escola":
-			if o.Status != "pago_por_terceiro" || o.Pagador != "Fulana" {
-				t.Errorf("escola repete o terceiro: %+v", o)
+			if o.Status != "a_pagar" || o.Pagador != "Fulana" {
+				t.Errorf("escola: a pagar por quem paga: %+v", o)
 			}
 		}
 	}

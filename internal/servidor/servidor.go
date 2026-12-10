@@ -89,6 +89,7 @@ type OcorrenciaJSON struct {
 	ContaTeto     *int64  `json:"conta_teto"`
 	ContaOrdem    int     `json:"conta_ordem"`
 	ContaModelo   string  `json:"conta_modelo"`
+	ContaAtiva    bool    `json:"conta_ativa"`
 	Lancamentos   string  `json:"lancamentos"`
 }
 
@@ -105,7 +106,7 @@ func ParaJSON(o banco.Ocorrencia) OcorrenciaJSON {
 	return OcorrenciaJSON{ID: o.ID, ContaID: o.ContaID, Conta: o.ContaNome, ContaHledger: o.ContaHledger, Competencia: o.Competencia,
 		Vencimento: data(o.Vencimento), DataAlvo: data(o.DataAlvo), ValorCentavos: o.ValorCentavos, Status: o.Status,
 		Pagador: o.Pagador, Contrapartida: o.Contrapartida, Situacao: o.SituacaoOriginal, PagoEm: data(o.PagoEm),
-		Origem: o.Origem, Observacao: o.Observacao, ContaTeto: o.ContaTeto, ContaOrdem: o.ContaOrdem, ContaModelo: o.ContaModelo, Lancamentos: o.Lancamentos}
+		Origem: o.Origem, Observacao: o.Observacao, ContaTeto: o.ContaTeto, ContaOrdem: o.ContaOrdem, ContaModelo: o.ContaModelo, ContaAtiva: o.ContaAtiva, Lancamentos: o.Lancamentos}
 }
 
 func (s *servidor) ocorrencias(w http.ResponseWriter, r *http.Request) {

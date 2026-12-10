@@ -51,7 +51,7 @@ export default function Agenda() {
 
   const visiveis = useMemo(() => {
     const b = busca.trim().toLowerCase()
-    const l = lista.filter((o) => (mostrarInativas || !!filtroStatus || !["cancelado", "pago_por_terceiro"].includes(o.status))
+    const l = lista.filter((o) => (mostrarInativas || !!filtroStatus || (o.status !== "cancelado" && o.conta_ativa))
       && (!filtroStatus || o.status === filtroStatus)
       && (!b || `${o.conta} ${o.conta_hledger} ${o.observacao} ${o.pagador}`.toLowerCase().includes(b)))
     // Ordem escolhida (nunca pelo status): mudar o status não move a linha.
@@ -129,7 +129,7 @@ export default function Agenda() {
           {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.rotulo} ({lista.filter((o) => o.status === k).length})</option>)}
         </select>
         <label className="ml-auto flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={mostrarInativas} onChange={(e) => setMostrarInativas(e.target.checked)} /> mostrar canceladas e pagas por outra pessoa
+          <input type="checkbox" checked={mostrarInativas} onChange={(e) => setMostrarInativas(e.target.checked)} /> mostrar canceladas e contas desativadas
         </label>
       </div>
 
@@ -178,7 +178,7 @@ export default function Agenda() {
               <th className="cursor-pointer px-3 py-2" onClick={() => setOrdem("data")} title="Ordenar por data">Alvo{ordem === "data" && " ▾"}</th><th className="px-3 py-2">Vcto</th>
               <th className="cursor-pointer px-3 py-2" onClick={() => setOrdem("conta")} title="Ordenar por nome">Conta{ordem === "conta" && " ▾"}</th>
               <th className="cursor-pointer px-3 py-2 text-right" onClick={() => setOrdem(ordem === "valor" ? "variacao" : "valor")}
-                title="Clique: maior valor; de novo: maior variação contra o mês anterior">{ordem === "variacao" ? "Valor (variação ▾)" : `Valor${ordem === "valor" ? " ▾" : ""}`}</th><th className="px-3 py-2">Status</th><th className="px-3 py-2" title="Só informativo (veio da planilha). O que vale para a contabilidade é o lançamento escolhido ao pagar (modelo da conta).">Quem paga (info)</th><th className="px-3 py-2">Pagamento</th><th className="px-3 py-2">Obs.</th>
+                title="Clique: maior valor; de novo: maior variação contra o mês anterior">{ordem === "variacao" ? "Valor (variação ▾)" : `Valor${ordem === "valor" ? " ▾" : ""}`}</th><th className="px-3 py-2">Status</th><th className="px-3 py-2" title="Quando outra pessoa paga a conta: fica a pagar para você lembrar e conferir, e o botão marca quando ela pagou. A contabilidade segue o lançamento escolhido ao pagar (modelo da conta).">Quem paga</th><th className="px-3 py-2">Pagamento</th><th className="px-3 py-2">Obs.</th>
             </tr>
           </thead>
           <tbody>
@@ -257,7 +257,7 @@ function Linha({ o, atrasada, alterar, editar, selecionada, marcar, anterior, mo
       </td>
       <td className="px-3 py-1.5">
         <input key={o.pagador} defaultValue={o.pagador} placeholder="você"
-          title="Só informativo. O que vai para o hledger é o lançamento do botão Pagar (modelo da conta). Enter ou sair do campo grava."
+          title="Quem paga quando não é você (para lembrar e conferir). Enter ou sair do campo grava."
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
           onBlur={(e) => e.target.value.trim() !== o.pagador && alterar(o, { pagador: e.target.value.trim() })}
           className="w-24 rounded border border-transparent bg-transparent px-1 py-0.5 text-xs hover:border-zinc-300 focus:border-zinc-300 dark:hover:border-zinc-700" />
@@ -268,7 +268,9 @@ function Linha({ o, atrasada, alterar, editar, selecionada, marcar, anterior, mo
             {o.pago_em ? diaMes(o.pago_em) : "sem data"} · {resumoLancamento(o)}
           </button>
         ) : (
-          <button className="btn" onClick={() => setPagando(true)}>Pagar</button>
+          o.pagador && o.status === "a_pagar"
+            ? <button className="btn" title={`Marca como pago por ${o.pagador} (não entra na sua contabilidade)`} onClick={() => alterar(o, { status: "pago_por_terceiro" })}>{o.pagador} pagou</button>
+            : <button className="btn" onClick={() => setPagando(true)}>Pagar</button>
         )}
         {pagando && <Pagar o={o} fechar={() => setPagando(false)} pago={(n) => atualizado(n)} />}
       </td>
