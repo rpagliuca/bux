@@ -23,6 +23,7 @@ export default function Agenda() {
   useEffect(() => setSel(new Set()), [mes])
   // Pendências de meses anteriores ao atual (a pagar esquecido).
   const [antigas, setAntigas] = useState<Ocorrencia[]>([])
+  const [verAntigas, setVerAntigas] = useState(false)
   const carregarAntigas = useCallback(() => {
     api.ocorrencias({ status: "a_pagar", ate: somarMes(mesAtual(), -1) }).then(setAntigas).catch(() => {})
   }, [])
@@ -143,11 +144,17 @@ export default function Agenda() {
       </div>
 
       {antigas.length > 0 && (
-        <div className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm dark:border-amber-800 dark:bg-amber-950/40">
-          <b>{antigas.length} conta(s) a pagar em meses anteriores</b> ({centavos(antigas.reduce((t, o) => t + (o.valor_centavos ?? 0), 0))}), esquecidas ou que deveriam ter outro status:{" "}
-          {antigas.map((o, i) => (
-            <span key={o.id}>{i > 0 && ", "}<button className="underline" onClick={() => setMes(o.competencia)}>{o.conta} ({nomeMes(o.competencia)})</button></span>
-          ))}
+        <div className="rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-sm dark:border-amber-800 dark:bg-amber-950/40">
+          <b>{antigas.length} conta(s) a pagar em meses anteriores</b>{" "}
+          <button className="text-xs underline" onClick={() => setVerAntigas(!verAntigas)}>{verAntigas ? "(ver menos)" : "(ver mais)"}</button>
+          {verAntigas && (
+            <div className="mt-1">
+              {centavos(antigas.reduce((t, o) => t + (o.valor_centavos ?? 0), 0))}, esquecidas ou que deveriam ter outro status:{" "}
+              {antigas.map((o, i) => (
+                <span key={o.id}>{i > 0 && ", "}<button className="underline" onClick={() => setMes(o.competencia)}>{o.conta} ({nomeMes(o.competencia)})</button></span>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
