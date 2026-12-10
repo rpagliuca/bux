@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -28,7 +29,7 @@ func Novo(a *app.App, frontend http.Handler) http.Handler {
 	mux.HandleFunc("POST /api/ocorrencias", s.criarOcorrencia)
 	mux.HandleFunc("DELETE /api/ocorrencias/{id}", s.apagarOcorrencia)
 	mux.HandleFunc("POST /api/contas", s.criarConta)
-	mux.HandleFunc("POST /api/historico/{id}/desfazer", s.desfazerEvento)
+	mux.HandleFunc("POST /api/historico/ponto", s.voltarAoPonto)
 	mux.HandleFunc("POST /api/historico/{id}/restaurar", s.restaurarVersao)
 	mux.HandleFunc("GET /api/contas-hledger", s.contasHledger)
 	mux.HandleFunc("GET /api/extratos/regras", s.regras)
@@ -43,6 +44,7 @@ func Novo(a *app.App, frontend http.Handler) http.Handler {
 	mux.HandleFunc("GET /api/meses/{competencia}/resumo", s.resumo)
 	mux.HandleFunc("GET /api/contas", s.contas)
 	mux.HandleFunc("PATCH /api/contas/{id}", s.alterarConta)
+	mux.HandleFunc("DELETE /api/contas/{id}", s.apagarConta)
 	mux.HandleFunc("GET /api/relatorio", s.relatorio)
 	mux.HandleFunc("GET /api/series", s.series)
 	mux.HandleFunc("GET /api/status", s.status)
@@ -343,26 +345,59 @@ func (s *servidor) criarConta(w http.ResponseWriter, r *http.Request) {
 	responder(w, http.StatusCreated, ContaParaJSON(c))
 }
 
-func (s *servidor) desfazerEvento(w http.ResponseWriter, r *http.Request) {
-	s.porEvento(w, r, s.a.DesfazerCriacao)
-}
-
 func (s *servidor) restaurarVersao(w http.ResponseWriter, r *http.Request) {
-	s.porEvento(w, r, s.a.RestaurarVersao)
-}
-
-func (s *servidor) porEvento(w http.ResponseWriter, r *http.Request, f func(context.Context, int64) (string, error)) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		falhar(w, err)
 		return
 	}
-	msg, err := f(ctx(r), id)
+	it, err := s.a.RestaurarVersao(ctx(r), id)
 	if err != nil {
 		falhar(w, err)
 		return
 	}
+	msg := "já estava nessa versão"
+	if it != nil {
+		msg = it.Alvo + ": " + map[string]string{"alterar": "alterada", "apagar": "apagada", "recriar": "recriada"}[it.Acao]
+	}
 	responder(w, http.StatusOK, map[string]string{"resultado": msg})
+}
+
+// voltarAoPonto: {"evento": id} ou {"quando": RFC 3339}, e "simular".
+func (s *servidor) voltarAoPonto(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Evento  *int64 `json:"evento"`
+		Quando  string `json:"quando"`
+		Simular bool   `json:"simular"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		falhar(w, err)
+		return
+	}
+	var id int64
+	switch {
+	case in.Evento != nil:
+		id = *in.Evento
+	case in.Quando != "":
+		t, err := time.Parse(time.RFC3339, in.Quando)
+		if err != nil {
+			falhar(w, fmt.Errorf("quando: use RFC 3339"))
+			return
+		}
+		if id, err = s.a.EventoAte(t); err != nil {
+			falhar(w, err)
+			return
+		}
+	default:
+		falhar(w, fmt.Errorf("informe evento ou quando"))
+		return
+	}
+	p, err := s.a.VoltarAoPonto(ctx(r), id, in.Simular)
+	if err != nil {
+		responder(w, http.StatusConflict, map[string]any{"erro": err.Error(), "plano": p})
+		return
+	}
+	responder(w, http.StatusOK, p)
 }
 
 // contasHledger lista as contas do hledger e as das contas recorrentes, para sugerir ao digitar.
@@ -482,4 +517,17 @@ func (s *servidor) baixa(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	responder(w, http.StatusCreated, map[string]string{"texto": txt})
+}
+
+func (s *servidor) apagarConta(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		falhar(w, err)
+		return
+	}
+	if err := s.a.ApagarConta(ctx(r), id); err != nil {
+		falhar(w, err)
+		return
+	}
+	responder(w, http.StatusOK, map[string]bool{"apagada": true})
 }

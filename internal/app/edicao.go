@@ -35,7 +35,8 @@ func (a *App) CriarOcorrencia(ctx context.Context, n NovaOcorrencia) (o banco.Oc
 	pedido, _ := json.Marshal(n)
 	defer func() {
 		alvo := strings.TrimSpace(o.ContaNome + " " + n.Competencia)
-		a.RegistrarVersao(ctx, "criar_ocorrencia", alvo, fmt.Sprintf("ocorrencia:%d", o.ID), diferencas(banco.Ocorrencia{}, o), "pedido: "+string(pedido), o, err)
+		ref := fmt.Sprintf("ocorrencia:%d", o.ID)
+		a.RegistrarVersao(ctx, "criar_ocorrencia", alvo, ref, diferencas(banco.Ocorrencia{}, o), "pedido: "+string(pedido), so(ref, nil), so(ref, o), err)
 	}()
 	if _, err := time.Parse("2006-01", n.Competencia); err != nil {
 		return o, errors.New("competência: use AAAA-MM")
@@ -84,7 +85,8 @@ func (a *App) CriarOcorrencia(ctx context.Context, n NovaOcorrencia) (o banco.Oc
 			return o, err
 		}
 		o.ContaID, o.ContaNome = c.ID, c.Nome
-		a.RegistrarVersao(ctx, "criar_conta", c.Nome, fmt.Sprintf("conta:%d", c.ID), Mudancas{"conta_hledger": {nil, hl}, "ativa": {nil, c.Ativa}}, "criada ao lançar em "+n.Competencia, c, nil)
+		ref := fmt.Sprintf("conta:%d", c.ID)
+		a.RegistrarVersao(ctx, "criar_conta", c.Nome, ref, Mudancas{"conta_hledger": {nil, hl}, "ativa": {nil, c.Ativa}}, "criada ao lançar em "+n.Competencia, so(ref, nil), so(ref, c), nil)
 	default:
 		return o, errors.New("informe conta_id ou nova_conta")
 	}
@@ -104,8 +106,8 @@ func (a *App) ApagarOcorrencia(ctx context.Context, id int64) (err error) {
 	defer a.mu.Unlock()
 	o, err := a.Banco.Obter(id)
 	defer func() {
-		estado, _ := json.Marshal(o)
-		a.Registrar(ctx, "apagar_ocorrencia", o.ContaNome+" "+o.Competencia, fmt.Sprintf("ocorrencia:%d", id), diferencas(o, banco.Ocorrencia{}), prefixoEstado+string(estado), err)
+		ref := fmt.Sprintf("ocorrencia:%d", id)
+		a.RegistrarVersao(ctx, "apagar_ocorrencia", o.ContaNome+" "+o.Competencia, ref, diferencas(o, banco.Ocorrencia{}), "", so(ref, o), so(ref, nil), err)
 	}()
 	if err != nil {
 		return err
@@ -173,7 +175,8 @@ func (a *App) CriarConta(ctx context.Context, alt AlteracaoConta) (c banco.Conta
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	defer func() {
-		a.RegistrarVersao(ctx, "criar_conta", c.Nome, fmt.Sprintf("conta:%d", c.ID), contaMudancas(banco.Conta{}, c), "", c, err)
+		ref := fmt.Sprintf("conta:%d", c.ID)
+		a.RegistrarVersao(ctx, "criar_conta", c.Nome, ref, contaMudancas(banco.Conta{}, c), "", so(ref, nil), so(ref, c), err)
 	}()
 	c = banco.Conta{Ativa: true}
 	if err = aplicarConta(&c, alt); err != nil {
@@ -192,7 +195,8 @@ func (a *App) AlterarConta(ctx context.Context, id int64, alt AlteracaoConta) (c
 	antes, err := a.Banco.ObterConta(id)
 	c = antes
 	defer func() {
-		a.RegistrarVersao(ctx, "alterar_conta", antes.Nome, fmt.Sprintf("conta:%d", id), contaMudancas(antes, c), "", c, err)
+		ref := fmt.Sprintf("conta:%d", id)
+		a.RegistrarVersao(ctx, "alterar_conta", antes.Nome, ref, contaMudancas(antes, c), "", so(ref, antes), so(ref, c), err)
 	}()
 	if err != nil {
 		return c, err
@@ -261,7 +265,6 @@ func aplicarConta(c *banco.Conta, alt AlteracaoConta) error {
 	return nil
 }
 
-
 // validarContaHledger recusa nomes de conta que quebrariam o journal.
 func validarContaHledger(campo, v string) error {
 	if strings.ContainsAny(v, "\r\n\t;") || strings.Contains(v, "  ") {
@@ -285,7 +288,8 @@ func (a *App) restaurarOcorrencia(ctx context.Context, o banco.Ocorrencia) (n ba
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	defer func() {
-		a.RegistrarVersao(ctx, "restaurar_ocorrencia", o.ContaNome+" "+o.Competencia, fmt.Sprintf("ocorrencia:%d", n.ID), diferencas(banco.Ocorrencia{}, o), "restaurada", n, err)
+		ref := fmt.Sprintf("ocorrencia:%d", n.ID)
+		a.RegistrarVersao(ctx, "restaurar_ocorrencia", o.ContaNome+" "+o.Competencia, ref, diferencas(banco.Ocorrencia{}, o), "", so(ref, nil), so(ref, n), err)
 	}()
 	if _, err = a.Banco.ObterConta(o.ContaID); err != nil {
 		return n, fmt.Errorf("a conta %q não existe mais", o.ContaNome)

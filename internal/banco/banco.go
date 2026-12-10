@@ -393,7 +393,8 @@ type Evento struct {
 	Mudancas string    `json:"mudancas"`
 	Detalhe  string    `json:"detalhe"`
 	Erro     string    `json:"erro"`
-	Estado   string    `json:"estado,omitempty"` // JSON do objeto depois da operação
+	Estado   string    `json:"estado,omitempty"` // fotos dos objetos antes e depois (JSON)
+	Objetos  int       `json:"objetos"`          // quantos objetos a operação tocou (calculado)
 }
 
 // Registrar grava um evento no histórico.
@@ -408,6 +409,7 @@ type FiltroHistorico struct {
 	Ref    string // "ocorrencia:123"
 	Limite int    // padrão 200
 	Antes  int64  // paginação: só ids menores
+	Depois int64  // só ids maiores, em ordem crescente (sem limite)
 }
 
 // Historico devolve os eventos mais recentes primeiro.
@@ -422,11 +424,16 @@ func (b *Banco) Historico(f FiltroHistorico) ([]Evento, error) {
 		q += " AND id < ?"
 		args = append(args, f.Antes)
 	}
-	if f.Limite <= 0 {
-		f.Limite = 200
+	if f.Depois > 0 || (f.Depois == 0 && f.Limite < 0) {
+		q += " AND id > ? ORDER BY id"
+		args = append(args, f.Depois)
+	} else {
+		if f.Limite <= 0 {
+			f.Limite = 200
+		}
+		q += " ORDER BY id DESC LIMIT ?"
+		args = append(args, f.Limite)
 	}
-	q += " ORDER BY id DESC LIMIT ?"
-	args = append(args, f.Limite)
 	rows, err := b.db.Query(q, args...)
 	if err != nil {
 		return nil, err
@@ -461,10 +468,22 @@ func (b *Banco) ObterConta(id int64) (Conta, error) {
 
 // CriarConta insere uma conta nova; recusa nome repetido.
 func (b *Banco) CriarConta(c Conta) (int64, error) {
-	var id int64
-	id, err := b.proximoID("contas", "conta:")
-	if err != nil {
-		return 0, err
+	// Com c.ID preenchido (restauração), recria com o mesmo id se estiver livre.
+	id := c.ID
+	var err error
+	if id > 0 {
+		var n int
+		if err = b.db.QueryRow(`SELECT count(*) FROM contas WHERE id = ?`, id).Scan(&n); err != nil {
+			return 0, err
+		}
+		if n > 0 {
+			id = 0
+		}
+	}
+	if id == 0 {
+		if id, err = b.proximoID("contas", "conta:"); err != nil {
+			return 0, err
+		}
 	}
 	err = b.db.QueryRow(`INSERT INTO contas (id, nome, conta_hledger, dia_vencimento, dia_alvo, ativa, ordem, observacoes, tags, teto_centavos)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
@@ -614,3 +633,4 @@ func (b *Banco) IDLivre(id int64) (bool, error) {
 	err := b.db.QueryRow(`SELECT count(*) FROM ocorrencias WHERE id = ?`, id).Scan(&n)
 	return n == 0, err
 }
+

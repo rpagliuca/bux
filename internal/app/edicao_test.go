@@ -1,7 +1,10 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,65 +49,109 @@ func TestEdicao(t *testing.T) {
 	}
 	// Restaurar a versão de quando foi criada (antes de alterar as datas).
 	hs, _ := a.Historico(banco.FiltroHistorico{Ref: "ocorrencia:" + itoa(o.ID)})
-	criacao := hs[len(hs)-1]
-	if _, err := a.RestaurarVersao(eu, criacao.ID); err != nil {
+	if _, err := a.RestaurarVersao(eu, hs[len(hs)-1].ID); err != nil {
 		t.Fatal(err)
 	}
 	if o, _ = a.Banco.Obter(o.ID); o.DataAlvo != nil || *o.ValorCentavos != 9000 {
 		t.Fatalf("restaurar versão: %+v", o)
 	}
-	if _, err := a.DesfazerCriacao(eu, hs[0].ID); err == nil {
-		t.Error("desfazer uma alteração foi aceito")
-	}
 	if err := a.ApagarOcorrencia(eu, av.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Banco.Obter(av.ID); err == nil {
-		t.Error("não apagou")
+	// A versão do apagamento é "não existe": restaurá-la não faz nada.
+	h, _ := a.Historico(banco.FiltroHistorico{Ref: "ocorrencia:" + itoa(av.ID)})
+	if it, err := a.RestaurarVersao(eu, h[0].ID); err != nil || it != nil {
+		t.Fatalf("versão do apagamento: %+v %v", it, err)
 	}
-	// Restaurar o apagamento recria; desfazer a criação apaga de novo.
-	h, _ := a.Historico(banco.FiltroHistorico{Ref: "ocorrencia:" + itoa(av.ID), Limite: 1})
-	if _, err := a.RestaurarVersao(eu, h[0].ID); err != nil {
-		t.Fatalf("restaurar apagamento: %v", err)
+	// A versão de antes do apagamento traz de volta, com o mesmo id.
+	if it, err := a.RestaurarVersao(eu, h[1].ID); err != nil || it == nil || it.Acao != "recriar" {
+		t.Fatalf("recriar: %+v %v", it, err)
 	}
-	h, _ = a.Historico(banco.FiltroHistorico{Limite: 1})
-	if h[0].Operacao != "restaurar_ocorrencia" {
-		t.Fatalf("esperava restaurar_ocorrencia, veio %s", h[0].Operacao)
+	if _, err := a.Banco.Obter(av.ID); err != nil {
+		t.Fatal("não recriou com o mesmo id")
 	}
-	novoID, _ := idDaRef(h[0].Ref, "ocorrencia:")
-	if novoID != av.ID {
-		t.Errorf("restaurou com id %d, era %d", novoID, av.ID)
-	}
-	if err := a.ApagarOcorrencia(eu, novoID); err != nil {
-		t.Fatal(err)
+	// Restaurar duas vezes a mesma versão: a segunda não muda nada.
+	if it, err := a.RestaurarVersao(eu, h[1].ID); err != nil || it != nil {
+		t.Fatalf("segunda vez: %+v %v", it, err)
 	}
 	// Conta: restaurar a versão da criação (dia 10, sem teto).
 	hk, _ := a.Historico(banco.FiltroHistorico{Ref: "conta:" + itoa(c.ID)})
-	var criarConta banco.Evento
-	for _, e := range hk {
-		if e.Operacao == "criar_conta" && e.Erro == "" {
-			criarConta = e
-		}
-	}
-	if _, err := a.RestaurarVersao(eu, criarConta.ID); err != nil {
+	if _, err := a.RestaurarVersao(eu, hk[len(hk)-1].ID); err != nil {
 		t.Fatal(err)
 	}
 	if cc, _ := a.Banco.ObterConta(c.ID); cc.DiaVencimento == nil || *cc.DiaVencimento != 10 || cc.TetoCentavos != nil || cc.DiaAlvo != nil {
 		t.Errorf("restaurar conta: %+v", cc)
 	}
-	todos, _ := a.Historico(banco.FiltroHistorico{})
-	ops := map[string]int{}
-	for _, e := range todos {
-		ops[e.Operacao]++
-	}
-	want := map[string]int{"criar_conta": 3, "alterar_conta": 3, "criar_ocorrencia": 3, "alterar_ocorrencia": 2, "apagar_ocorrencia": 2, "restaurar_ocorrencia": 1}
-	for k, v := range want {
-		if ops[k] != v {
-			t.Errorf("%s: %d, quero %d (%v)", k, ops[k], v, ops)
-		}
-	}
 }
 
+func TestVoltarAoPonto(t *testing.T) {
+	a := novo(t)
+	os.WriteFile(filepath.Join(a.Dados, ArquivoManual), []byte(cabecalhoManual), 0o644)
+	os.WriteFile(filepath.Join(a.Dados, "principal.journal"), []byte("include "+ArquivoManual+"\n"), 0o644)
+	c, _ := a.CriarConta(eu, AlteracaoConta{Nome: p("Luz"), ContaHledger: p("despesas:luz")})
+	o1, _ := a.CriarOcorrencia(eu, NovaOcorrencia{ContaID: c.ID, Competencia: "2026-03", ValorCentavos: p(int64(100))})
+	o3, _ := a.CriarOcorrencia(eu, NovaOcorrencia{ContaID: c.ID, Competencia: "2026-04", ValorCentavos: p(int64(300))})
+	ponto := ultimo(t, a)
+
+	// Os "lançamentos errados" dos últimos 30 minutos.
+	a.AlterarOcorrencia(eu, o1.ID, Alteracao{ValorCentavos: p(int64(999))})
+	o2, _ := a.CriarOcorrencia(eu, NovaOcorrencia{ContaID: c.ID, Competencia: "2026-05", ValorCentavos: p(int64(200))})
+	a.ApagarOcorrencia(eu, o3.ID)
+	k, _ := a.CriarConta(eu, AlteracaoConta{Nome: p("Errada"), ContaHledger: p("despesas:errada")})
+	ko, _ := a.CriarOcorrencia(eu, NovaOcorrencia{ContaID: k.ID, Competencia: "2026-03", ValorCentavos: p(int64(50))})
+	if _, err := a.LancarTransacao(eu, Transacao{Data: "2026-03-01", Descricao: "errada", Lancamentos: []Posting{{"ativos:a", p(int64(100))}, {"ativos:b", nil}}}); err != nil {
+		t.Fatal(err)
+	}
+	errados := ultimo(t, a)
+
+	pl, err := a.VoltarAoPonto(eu, ponto, true)
+	if err != nil || len(pl.Bloqueios) > 0 || len(pl.Itens) != 6 || pl.Feito {
+		t.Fatalf("simular: %+v %v", pl, err)
+	}
+	if x, _ := a.Banco.Obter(o1.ID); *x.ValorCentavos != 999 {
+		t.Fatal("a simulação mudou dados")
+	}
+	if pl, err = a.VoltarAoPonto(eu, ponto, false); err != nil || !pl.Feito {
+		t.Fatalf("voltar: %+v %v", pl, err)
+	}
+	conferir := func(quando string, v1 int64, existe2, existe3, existeK, temTransacao bool) {
+		t.Helper()
+		if x, _ := a.Banco.Obter(o1.ID); *x.ValorCentavos != v1 {
+			t.Errorf("%s: o1 = %d", quando, *x.ValorCentavos)
+		}
+		for _, c := range []struct {
+			id    int64
+			quero bool
+		}{{o2.ID, existe2}, {o3.ID, existe3}, {ko.ID, existeK}} {
+			if _, err := a.Banco.Obter(c.id); (err == nil) != c.quero {
+				t.Errorf("%s: ocorrência %d existe=%v", quando, c.id, err == nil)
+			}
+		}
+		if _, err := a.Banco.ObterConta(k.ID); (err == nil) != existeK {
+			t.Errorf("%s: conta errada existe=%v", quando, err == nil)
+		}
+		m, _ := os.ReadFile(filepath.Join(a.Dados, ArquivoManual))
+		if strings.Contains(string(m), "errada") != temTransacao {
+			t.Errorf("%s: transação no manual = %v", quando, !temTransacao)
+		}
+	}
+	conferir("depois de voltar", 100, false, true, false, false)
+	// Voltar de novo ao mesmo ponto não muda nada.
+	if pl, _ := a.VoltarAoPonto(eu, ponto, true); len(pl.Itens) != 0 {
+		t.Errorf("segunda vez: %+v", pl.Itens)
+	}
+	// E voltar ao ponto de antes da volta reverte a volta.
+	if _, err := a.VoltarAoPonto(eu, errados, false); err != nil {
+		t.Fatal(err)
+	}
+	conferir("revertido", 999, true, false, true, true)
+}
+
+func ultimo(t *testing.T, a *App) int64 {
+	t.Helper()
+	l, _ := a.Historico(banco.FiltroHistorico{Limite: 1})
+	return l[0].ID
+}
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 func TestHojeLocal(t *testing.T) {

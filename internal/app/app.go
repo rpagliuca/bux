@@ -83,7 +83,7 @@ func (a *App) AlterarOcorrencia(ctx context.Context, id int64, alt Alteracao) (o
 	pedido, _ := json.Marshal(alt)
 	ref := fmt.Sprintf("ocorrencia:%d", id)
 	defer func() {
-		a.RegistrarVersao(ctx, "alterar_ocorrencia", antes.ContaNome+" "+antes.Competencia, ref, diferencas(antes, o), "pedido: "+string(pedido), o, err)
+		a.RegistrarVersao(ctx, "alterar_ocorrencia", antes.ContaNome+" "+antes.Competencia, ref, diferencas(antes, o), "pedido: "+string(pedido), so(ref, antes), so(ref, o), err)
 	}()
 	if err != nil {
 		return antes, err
@@ -178,8 +178,13 @@ func (a *App) GerarMes(ctx context.Context, competencia string) (criadas []banco
 			for _, o := range criadas {
 				nomes = append(nomes, o.ContaNome)
 			}
-			a.Registrar(ctx, "gerar_mes", "agenda de "+competencia, "mes:"+competencia, nil,
-				fmt.Sprintf("%d ocorrência(s): %s", len(criadas), strings.Join(nomes, ", ")), err)
+			antes, depois := Foto{}, Foto{}
+			for _, o := range criadas {
+				r := fmt.Sprintf("ocorrencia:%d", o.ID)
+				antes[r], depois[r] = nil, o
+			}
+			a.RegistrarVersao(ctx, "gerar_mes", "agenda de "+competencia, "mes:"+competencia, nil,
+				fmt.Sprintf("%d ocorrência(s): %s", len(criadas), strings.Join(nomes, ", ")), antes, depois, err)
 		}
 	}()
 	ini, err := time.Parse("2006-01", competencia)
@@ -274,9 +279,20 @@ func diaNoMes(ini time.Time, dia *int) *time.Time {
 func (a *App) DesfazerGeracao(ctx context.Context, competencia string) (n int64, err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	antes, depois := Foto{}, Foto{}
 	defer func() {
-		a.Registrar(ctx, "desfazer_geracao", "agenda de "+competencia, "mes:"+competencia, nil, fmt.Sprintf("%d ocorrência(s) apagada(s)", n), err)
+		a.RegistrarVersao(ctx, "desfazer_geracao", "agenda de "+competencia, "mes:"+competencia, nil, fmt.Sprintf("%d ocorrência(s) apagada(s)", n), antes, depois, err)
 	}()
+	l, err := a.Banco.Ocorrencias(banco.Filtro{De: competencia, Ate: competencia})
+	if err != nil {
+		return 0, err
+	}
+	for _, o := range l {
+		if o.Origem == "bux" && o.Status != banco.StatusPago {
+			r := fmt.Sprintf("ocorrencia:%d", o.ID)
+			antes[r], depois[r] = o, nil
+		}
+	}
 	n, err = a.Banco.ApagarGeradas(competencia)
 	if err != nil || n == 0 {
 		return n, err
@@ -292,7 +308,8 @@ func (a *App) AtivarConta(ctx context.Context, id int64, ativa bool) (err error)
 	defer func() {
 		depois := c
 		depois.Ativa = ativa
-		a.RegistrarVersao(ctx, "ativar_conta", c.Nome, fmt.Sprintf("conta:%d", id), Mudancas{"ativa": {c.Ativa, ativa}}, "", depois, err)
+		ref := fmt.Sprintf("conta:%d", id)
+		a.RegistrarVersao(ctx, "ativar_conta", c.Nome, ref, Mudancas{"ativa": {c.Ativa, ativa}}, "", so(ref, c), so(ref, depois), err)
 	}()
 	if err != nil {
 		return err
@@ -361,17 +378,22 @@ type ResultadoExtrato struct {
 func (a *App) ImportarExtrato(ctx context.Context, conta, arquivo string, simular bool) (res ResultadoExtrato, err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	var fotoAntes Foto
 	defer func() {
 		op := "importar_extrato"
 		if simular {
 			op = "simular_extrato"
+			a.Registrar(ctx, op, conta, "extrato:"+conta, nil, filepath.Base(arquivo)+"\n"+res.Saida, err)
+			return
 		}
-		a.Registrar(ctx, op, conta, "extrato:"+conta, nil, filepath.Base(arquivo)+"\n"+res.Saida, err)
+		antes, depois := a.diferencaArquivos(fotoAntes, a.fotoArquivos(conta))
+		a.RegistrarVersao(ctx, op, conta, "extrato:"+conta, nil, filepath.Base(arquivo)+"\n"+res.Saida, antes, depois, err)
 	}()
 	conta = strings.TrimSpace(conta)
 	if conta == "" || strings.ContainsAny(conta, "/\\.") {
 		return ResultadoExtrato{}, fmt.Errorf("conta inválida %q: use o nome das regras, como nubank", conta)
 	}
+	fotoAntes = a.fotoArquivos(conta)
 	regras := filepath.Join(a.Dados, "regras", conta+".rules")
 	if _, err := os.Stat(regras); err != nil {
 		return ResultadoExtrato{}, fmt.Errorf("faltam as regras %s (veja exemplos/regras no bux)", regras)
@@ -511,4 +533,40 @@ func mediana(vs []int64) int64 {
 func (a *App) Hoje() time.Time {
 	n := a.Agora()
 	return time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+// fotoArquivos lê os arquivos que a importação de extrato pode mudar: o journal de
+// extratos e a pasta da conta (cópias e os .latest do hledger import).
+func (a *App) fotoArquivos(conta string) Foto {
+	f := Foto{}
+	ler := func(rel string) {
+		if b, err := os.ReadFile(filepath.Join(a.Dados, rel)); err == nil {
+			f["arquivo:"+rel] = string(b)
+		}
+	}
+	ler(filepath.Join("journals", "extratos.journal"))
+	if l, err := os.ReadDir(filepath.Join(a.Dados, "extratos", conta)); err == nil {
+		for _, e := range l {
+			if !e.IsDir() {
+				ler(filepath.Join("extratos", conta, e.Name()))
+			}
+		}
+	}
+	return f
+}
+
+// diferencaArquivos fica só com os arquivos criados, mudados ou apagados.
+func (a *App) diferencaArquivos(antes, depois Foto) (Foto, Foto) {
+	fa, fd := Foto{}, Foto{}
+	for k, v := range antes {
+		if d, ok := depois[k]; !ok || d != v {
+			fa[k], fd[k] = v, depois[k]
+		}
+	}
+	for k, v := range depois {
+		if _, ok := antes[k]; !ok {
+			fa[k], fd[k] = nil, v
+		}
+	}
+	return fa, fd
 }

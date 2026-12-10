@@ -58,7 +58,9 @@ export const api = {
   apagarOcorrencia: (id: number) => req(`/api/ocorrencias/${id}`, { method: "DELETE" }),
   criarConta: (c: Record<string, unknown>) => req<Conta>("/api/contas", { method: "POST", body: JSON.stringify(c) }),
   alterarConta: (id: number, c: Record<string, unknown>) => req<Conta>(`/api/contas/${id}`, { method: "PATCH", body: JSON.stringify(c) }),
-  desfazer: (evento: number) => req<{ resultado: string }>(`/api/historico/${evento}/desfazer`, { method: "POST" }),
+  voltarAoPonto: (alvo: { evento?: number; quando?: string }, simular: boolean) =>
+    req<Plano>(`/api/historico/ponto`, { method: "POST", body: JSON.stringify({ ...alvo, simular }) }),
+  apagarConta: (id: number) => req<{ apagada: boolean }>(`/api/contas/${id}`, { method: "DELETE" }),
   restaurar: (evento: number) => req<{ resultado: string }>(`/api/historico/${evento}/restaurar`, { method: "POST" }),
   lancarTransacao: (t: Record<string, unknown>) => req<{ texto: string }>("/api/transacoes", { method: "POST", body: JSON.stringify(t) }),
   baixarAConciliar: (antes_de: string) => req<{ texto: string }>("/api/conciliacao/baixa", { method: "POST", body: JSON.stringify({ antes_de }) }),
@@ -81,8 +83,11 @@ export const api = {
 
 export type Evento = {
   id: number; quando: string; autor: string; origem: string; operacao: string
-  alvo: string; ref: string; mudancas: string; detalhe: string; erro: string
+  alvo: string; ref: string; mudancas: string; detalhe: string; erro: string; objetos: number
 }
+
+export type ItemPlano = { ref: string; alvo: string; acao: "alterar" | "apagar" | "recriar"; mudancas?: Record<string, [unknown, unknown]> }
+export type Plano = { evento: number; quando: string; itens: ItemPlano[]; bloqueios: string[]; feito: boolean }
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" })
 export const reais = (v: number) => brl.format(v)

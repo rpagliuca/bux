@@ -51,7 +51,7 @@ export default function Contas() {
       <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
         <table className="w-full text-sm">
           <thead className="bg-zinc-100 text-left text-xs uppercase text-zinc-500 dark:bg-zinc-900">
-            <tr><th className="px-3 py-2">Conta</th><th className="px-3 py-2">hledger</th><th className="px-3 py-2">Tags</th><th className="px-3 py-2 w-16">Vcto</th><th className="px-3 py-2 w-16">Alvo</th><th className="px-3 py-2" title="Teto mensal: acima dele a agenda e a grade avisam">Teto</th><th className="px-3 py-2">Obs.</th><th className="px-3 py-2">Ativa</th></tr>
+            <tr><th className="px-3 py-2">Conta</th><th className="px-3 py-2">hledger</th><th className="px-3 py-2">Tags</th><th className="px-3 py-2 w-16">Vcto</th><th className="px-3 py-2 w-16">Alvo</th><th className="px-3 py-2" title="Teto mensal: acima dele a agenda e a grade avisam">Teto</th><th className="px-3 py-2">Obs.</th><th className="px-3 py-2">Ativa</th><th></th></tr>
           </thead>
           <tbody>
             {visiveis.map((c) => (
@@ -74,6 +74,13 @@ export default function Contas() {
                 </td>
                 <td className="px-2 py-1">{campo(c, "observacoes", "text-xs")}</td>
                 <td className="px-3 py-1"><input type="checkbox" checked={c.ativa} onChange={() => alterar(c, { ativa: !c.ativa })} /></td>
+                <td className="px-2 py-1">
+                  <button className="text-xs text-zinc-400 hover:text-rose-600" title="Apaga a conta (só se não tiver lançamentos; para as que têm, desative)"
+                    onClick={async () => {
+                      if (!confirm(`Apagar a conta ${c.nome}? Dá para recriar pelo Histórico.`)) return
+                      try { await api.apagarConta(c.id); setContas((l) => l.filter((x) => x.id !== c.id)) } catch (e) { setErro(`${c.nome}: ${e}`) }
+                    }}>apagar</button>
+                </td>
               </tr>
             ))}
           </tbody>

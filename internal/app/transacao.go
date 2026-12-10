@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -76,28 +78,67 @@ func (t Transacao) texto() (string, error) {
 // LancarTransacao acrescenta a transação ao manual.journal, confere com hledger check
 // (desfaz se falhar), faz commit e registra no histórico.
 func (a *App) LancarTransacao(ctx context.Context, t Transacao) (txt string, err error) {
+	if txt, err = t.texto(); err != nil {
+		a.Registrar(ctx, "lancar_transacao", t.Descricao, "", nil, txt, err)
+		return txt, err
+	}
+	b := make([]byte, 6)
+	rand.Read(b)
+	return txt, a.gravarTransacao(ctx, "transacao:"+hex.EncodeToString(b), t.Descricao, txt)
+}
+
+// Cabeçalho do manual.journal quando ele ainda não existe.
+const cabecalhoManual = "decimal-mark ,\n; Lançamentos à mão: saldos iniciais, ativos, ajustes.\n"
+
+// gravarTransacao acrescenta o texto ao manual.journal (se ainda não estiver lá).
+func (a *App) gravarTransacao(ctx context.Context, ref, descricao, txt string) (err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	defer func() {
-		a.Registrar(ctx, "lancar_transacao", t.Descricao, "transacao:"+t.Data, nil, txt, err)
+		a.RegistrarVersao(ctx, "lancar_transacao", descricao, ref, nil, txt, so(ref, nil), so(ref, map[string]string{"texto": txt}), err)
 	}()
-	if txt, err = t.texto(); err != nil {
-		return txt, err
-	}
 	arq := filepath.Join(a.Dados, ArquivoManual)
 	antes, err := os.ReadFile(arq)
 	if err != nil && !os.IsNotExist(err) {
-		return txt, err
+		return err
+	}
+	if strings.Contains(string(antes), txt) {
+		return nil
 	}
 	if len(antes) == 0 {
-		antes = []byte("decimal-mark ,\n; Lançamentos à mão: saldos iniciais, ativos, ajustes.\n")
+		antes = []byte(cabecalhoManual)
 	}
 	if err = os.WriteFile(arq, append(append([]byte{}, antes...), txt...), 0o644); err != nil {
-		return txt, err
+		return err
 	}
 	if saida, e := a.Hledger.Rodar(ctx, "check", nil); e != nil {
 		os.WriteFile(arq, antes, 0o644)
-		return txt, fmt.Errorf("o hledger recusou a transação (nada foi gravado): %v %s", e, saida)
+		return fmt.Errorf("o hledger recusou a transação (nada foi gravado): %v %s", e, saida)
 	}
-	return txt, a.commit("transação " + t.Data + " " + t.Descricao)
+	return a.commit("transação " + descricao)
+}
+
+// removerTransacao tira o texto do manual.journal (se estiver lá).
+func (a *App) removerTransacao(ctx context.Context, ref, descricao, txt string) (err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	defer func() {
+		a.RegistrarVersao(ctx, "remover_transacao", descricao, ref, nil, txt, so(ref, map[string]string{"texto": txt}), so(ref, nil), err)
+	}()
+	arq := filepath.Join(a.Dados, ArquivoManual)
+	antes, err := os.ReadFile(arq)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if !strings.Contains(string(antes), txt) {
+		return nil
+	}
+	if err = os.WriteFile(arq, []byte(strings.Replace(string(antes), txt, "", 1)), 0o644); err != nil {
+		return err
+	}
+	if saida, e := a.Hledger.Rodar(ctx, "check", nil); e != nil {
+		os.WriteFile(arq, antes, 0o644)
+		return fmt.Errorf("o hledger recusou o journal sem a transação (nada mudou): %v %s", e, saida)
+	}
+	return a.commit("transação removida: " + descricao)
 }

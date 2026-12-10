@@ -7,25 +7,22 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rpagliuca/bux/internal/banco"
 )
 
-// Atualizações não se desfazem: restaura-se uma versão. Só criações (lançamentos,
-// contas, transações, agenda gerada) têm "desfazer", e apagamentos têm "restaurar".
+// Nada se desfaz: restaura-se uma versão. Cada evento guarda as fotos dos objetos que tocou,
+// antes e depois (Fotos). Há dois níveis:
+//   - versão de objeto (RestaurarVersao): põe um objeto como estava logo depois de um evento;
+//   - versão global (VoltarAoPonto): põe tudo o que mudou depois de um evento como estava nele.
+// As duas viram operações novas no histórico; voltar ao ponto de antes delas as reverte.
 
-// Operações cujo evento marca uma versão de um objeto (ocorrência ou conta).
-var operacoesDeVersao = map[string]bool{
-	"alterar_ocorrencia": true, "criar_ocorrencia": true, "restaurar_ocorrencia": true,
-	"alterar_conta": true, "criar_conta": true, "ativar_conta": true,
-}
-
-// Operações de criação, que podem ser desfeitas.
-var operacoesDesfaziveis = map[string]bool{
-	"criar_ocorrencia": true, "criar_conta": true, "lancar_transacao": true, "gerar_mes": true,
-}
+// Operações que não mudam nada (ou cujo efeito já está nas fotos de outros eventos).
+var semEfeito = map[string]bool{"simular_extrato": true, "voltar_ao_ponto": true}
 
 func (a *App) evento(id int64) (banco.Evento, error) {
 	l, err := a.Banco.Historico(banco.FiltroHistorico{Antes: id + 1, Limite: 1})
@@ -36,7 +33,7 @@ func (a *App) evento(id int64) (banco.Evento, error) {
 		return banco.Evento{}, banco.ErrNaoEncontrada
 	}
 	if l[0].Erro != "" {
-		return l[0], errors.New("essa operação falhou: não gerou versão nem criou nada")
+		return l[0], errors.New("essa operação falhou: não gerou versão")
 	}
 	return l[0], nil
 }
@@ -48,13 +45,37 @@ func idDaRef(ref, prefixo string) (int64, error) {
 	return strconv.ParseInt(strings.TrimPrefix(ref, prefixo), 10, 64)
 }
 
-// versao reconstrói os campos do objeto logo depois do evento: usa a versão guardada no
-// evento ou, para eventos antigos, parte do estado atual e volta as mudanças posteriores.
-func (a *App) versao(e banco.Evento, atual map[string]any, deEstado func(string) (map[string]any, error)) (map[string]any, error) {
+// fotosDe lê as fotos do evento, inclusive dos formatos de antes delas existirem.
+// ok=false: o evento não tem fotos (só as mudanças campo a campo, ou nada).
+func fotosDe(e banco.Evento) (f Fotos, ok bool) {
 	if e.Estado != "" {
-		return deEstado(e.Estado)
+		if json.Unmarshal([]byte(e.Estado), &f) == nil && (f.Antes != nil || f.Depois != nil) {
+			return f, true
+		}
+		// Primeiro formato: só o objeto depois da operação (numa criação, antes não existia).
+		f = Fotos{Depois: map[string]json.RawMessage{e.Ref: json.RawMessage(e.Estado)}}
+		if strings.HasPrefix(e.Operacao, "criar_") || strings.HasPrefix(e.Operacao, "restaurar_") {
+			f.Antes = map[string]json.RawMessage{e.Ref: json.RawMessage("null")}
+		}
+		return f, true
 	}
-	posteriores, err := a.Banco.Historico(banco.FiltroHistorico{Ref: e.Ref, Limite: 100000})
+	nulo := json.RawMessage("null")
+	switch {
+	case e.Operacao == "apagar_ocorrencia" && strings.Contains(e.Detalhe, prefixoEstado):
+		o := e.Detalhe[strings.Index(e.Detalhe, prefixoEstado)+len(prefixoEstado):]
+		return Fotos{Antes: map[string]json.RawMessage{e.Ref: json.RawMessage(o)}, Depois: map[string]json.RawMessage{e.Ref: nulo}}, true
+	case e.Operacao == "lancar_transacao" && e.Detalhe != "":
+		ref := fmt.Sprintf("transacao:e%d", e.ID)
+		t, _ := json.Marshal(map[string]string{"texto": e.Detalhe})
+		return Fotos{Antes: map[string]json.RawMessage{ref: nulo}, Depois: map[string]json.RawMessage{ref: t}}, true
+	}
+	return f, false
+}
+
+// versaoAntiga reconstrói os campos de um objeto logo depois do evento corte, partindo do
+// estado atual e voltando as mudanças dos eventos posteriores (para eventos sem fotos).
+func (a *App) versaoAntiga(ref string, corte int64, atual map[string]any) (map[string]any, error) {
+	posteriores, err := a.Banco.Historico(banco.FiltroHistorico{Ref: ref, Limite: 100000})
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +84,7 @@ func (a *App) versao(e banco.Evento, atual map[string]any, deEstado func(string)
 		v[k] = x
 	}
 	for _, p := range posteriores { // mais recentes primeiro
-		if p.ID <= e.ID || p.Erro != "" || p.Mudancas == "" {
+		if p.ID <= corte || p.Erro != "" || p.Mudancas == "" {
 			continue
 		}
 		var m map[string][2]any
@@ -118,123 +139,502 @@ func inteiro(v any) int64 {
 	return int64(f)
 }
 
-// RestaurarVersao põe o objeto do evento (conta do mês ou conta recorrente) de volta como
-// estava logo depois dele. É uma alteração nova no histórico; nada do que veio depois se perde.
-// Num apagamento, recria a conta do mês apagada.
-func (a *App) RestaurarVersao(ctx context.Context, eventoID int64) (string, error) {
-	e, err := a.evento(eventoID)
+func iguais(a, b any) bool { return fmt.Sprint(a) == fmt.Sprint(b) }
+
+// Item é uma mudança que restaurar (objeto ou ponto) faz ou faria.
+type Item struct {
+	Ref      string   `json:"ref"`
+	Alvo     string   `json:"alvo"`
+	Acao     string   `json:"acao"` // alterar, apagar, recriar
+	Mudancas Mudancas `json:"mudancas,omitempty"`
+}
+
+// alvoAlterado é o que aplicar: a foto (json, "null" = não existe) ou, para eventos
+// antigos sem foto, os campos reconstruídos.
+type alvoAlterado struct {
+	foto   json.RawMessage
+	campos map[string]any
+}
+
+func ehNulo(r json.RawMessage) bool { return len(r) == 0 || string(r) == "null" }
+
+// planejar compara o estado atual do objeto com o alvo, sem mudar nada.
+func (a *App) planejar(ref string, alvo alvoAlterado) (*Item, error) {
+	switch {
+	case strings.HasPrefix(ref, "ocorrencia:"):
+		id, err := idDaRef(ref, "ocorrencia:")
+		if err != nil {
+			return nil, err
+		}
+		atual, errA := a.Banco.Obter(id)
+		existe := errA == nil
+		if alvo.foto != nil && ehNulo(alvo.foto) {
+			if !existe {
+				return nil, nil
+			}
+			return &Item{ref, atual.ContaNome + " " + atual.Competencia, "apagar", diferencas(atual, banco.Ocorrencia{})}, nil
+		}
+		var quero map[string]any
+		var nova banco.Ocorrencia
+		if alvo.foto != nil {
+			if err := json.Unmarshal(alvo.foto, &nova); err != nil {
+				return nil, err
+			}
+			quero = camposOcorrencia(nova)
+		} else {
+			quero = alvo.campos
+		}
+		if !existe {
+			if alvo.foto == nil {
+				return nil, fmt.Errorf("%s não existe mais e o histórico antigo não guardou o objeto inteiro", ref)
+			}
+			return &Item{ref, nova.ContaNome + " " + nova.Competencia, "recriar", diferencas(banco.Ocorrencia{}, nova)}, nil
+		}
+		m := Mudancas{}
+		for c, cur := range camposOcorrencia(atual) {
+			if !iguais(cur, quero[c]) {
+				m[c] = [2]any{cur, quero[c]}
+			}
+		}
+		if len(m) == 0 {
+			return nil, nil
+		}
+		return &Item{ref, atual.ContaNome + " " + atual.Competencia, "alterar", m}, nil
+	case strings.HasPrefix(ref, "conta:"):
+		id, err := idDaRef(ref, "conta:")
+		if err != nil {
+			return nil, err
+		}
+		atual, errA := a.Banco.ObterConta(id)
+		existe := errA == nil
+		if alvo.foto != nil && ehNulo(alvo.foto) {
+			if !existe {
+				return nil, nil
+			}
+			return &Item{ref, "conta " + atual.Nome, "apagar", contaMudancas(atual, banco.Conta{})}, nil
+		}
+		var quero map[string]any
+		var nova banco.Conta
+		if alvo.foto != nil {
+			if err := json.Unmarshal(alvo.foto, &nova); err != nil {
+				return nil, err
+			}
+			quero = camposConta(nova)
+		} else {
+			quero = alvo.campos
+		}
+		if !existe {
+			if alvo.foto == nil {
+				return nil, fmt.Errorf("%s não existe mais e o histórico antigo não guardou o objeto inteiro", ref)
+			}
+			return &Item{ref, "conta " + nova.Nome, "recriar", contaMudancas(banco.Conta{}, nova)}, nil
+		}
+		m := Mudancas{}
+		for c, cur := range camposConta(atual) {
+			if !iguais(cur, quero[c]) {
+				m[c] = [2]any{cur, quero[c]}
+			}
+		}
+		if len(m) == 0 {
+			return nil, nil
+		}
+		return &Item{ref, "conta " + atual.Nome, "alterar", m}, nil
+	case strings.HasPrefix(ref, "transacao:"):
+		manual, _ := os.ReadFile(filepath.Join(a.Dados, ArquivoManual))
+		var t struct{ Texto string }
+		if !ehNulo(alvo.foto) {
+			json.Unmarshal(alvo.foto, &t)
+			if strings.Contains(string(manual), t.Texto) {
+				return nil, nil
+			}
+			return &Item{ref, "transação " + primeiraLinha(t.Texto), "recriar", nil}, nil
+		}
+		txt, err := a.textoDaTransacao(ref)
+		if err != nil || txt == "" || !strings.Contains(string(manual), txt) {
+			return nil, err
+		}
+		return &Item{ref, "transação " + primeiraLinha(txt), "apagar", nil}, nil
+	case strings.HasPrefix(ref, "arquivo:"):
+		rel := strings.TrimPrefix(ref, "arquivo:")
+		atual, errA := os.ReadFile(filepath.Join(a.Dados, rel))
+		var quero *string
+		if !ehNulo(alvo.foto) {
+			var s string
+			json.Unmarshal(alvo.foto, &s)
+			quero = &s
+		}
+		switch {
+		case quero == nil && errA != nil, quero != nil && errA == nil && string(atual) == *quero:
+			return nil, nil
+		case quero == nil:
+			return &Item{ref, "arquivo " + rel, "apagar", nil}, nil
+		case errA != nil:
+			return &Item{ref, "arquivo " + rel, "recriar", nil}, nil
+		}
+		return &Item{ref, "arquivo " + rel, "alterar", nil}, nil
+	}
+	return nil, fmt.Errorf("não sei restaurar %q", ref)
+}
+
+func primeiraLinha(s string) string {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	return s
+}
+
+// textoDaTransacao acha, no histórico, o texto de uma transação livre.
+func (a *App) textoDaTransacao(ref string) (string, error) {
+	l, err := a.Banco.Historico(banco.FiltroHistorico{Ref: ref, Limite: 100000})
 	if err != nil {
 		return "", err
 	}
-	ctx = comMotivo(ctx, fmt.Sprintf("restaurou a versão do evento %d", e.ID))
-	if e.Operacao == "apagar_ocorrencia" {
-		i := strings.Index(e.Detalhe, prefixoEstado)
-		if i < 0 {
-			return "", errors.New("esse apagamento é de antes do bux guardar o estado; não dá para restaurar")
+	if len(l) == 0 && strings.HasPrefix(ref, "transacao:e") { // formato antigo: ref pelo id do evento
+		id, _ := strconv.ParseInt(strings.TrimPrefix(ref, "transacao:e"), 10, 64)
+		if e, err := a.evento(id); err == nil {
+			l = []banco.Evento{e}
 		}
-		var o banco.Ocorrencia
-		if err := json.Unmarshal([]byte(e.Detalhe[i+len(prefixoEstado):]), &o); err != nil {
-			return "", err
-		}
-		n, err := a.restaurarOcorrencia(ctx, o)
-		return fmt.Sprintf("%s %s restaurada", n.ContaNome, n.Competencia), err
 	}
-	if !operacoesDeVersao[e.Operacao] {
-		return "", fmt.Errorf("%q não marca uma versão para restaurar", e.Operacao)
-	}
-	if strings.HasPrefix(e.Ref, "ocorrencia:") {
-		id, err := idDaRef(e.Ref, "ocorrencia:")
-		if err != nil {
-			return "", err
-		}
-		atual, err := a.Banco.Obter(id)
-		if err != nil {
-			return "", fmt.Errorf("a conta do mês não existe mais (foi apagada?): restaure o apagamento primeiro")
-		}
-		v, err := a.versao(e, camposOcorrencia(atual), func(s string) (map[string]any, error) {
-			var o banco.Ocorrencia
-			err := json.Unmarshal([]byte(s), &o)
-			return camposOcorrencia(o), err
-		})
-		if err != nil {
-			return "", err
-		}
-		// Só os campos que diferem do atual: mandar o resto de novo dispararia regras
-		// (como preencher "pago em" com hoje ao reenviar o status pago).
-		cur := camposOcorrencia(atual)
-		muda := func(c string) *string {
-			if fmt.Sprint(v[c]) == fmt.Sprint(cur[c]) {
-				return nil
+	for _, e := range l {
+		if f, ok := fotosDe(e); ok {
+			for _, m := range []map[string]json.RawMessage{f.Depois, f.Antes} {
+				var t struct{ Texto string }
+				if r, ok := m[ref]; ok && !ehNulo(r) && json.Unmarshal(r, &t) == nil && t.Texto != "" {
+					return t.Texto, nil
+				}
 			}
-			return texto(v[c])
+		}
+	}
+	return "", nil
+}
+
+// aplicar executa o item planejado (cada mudança vira um evento próprio no histórico).
+func (a *App) aplicar(ctx context.Context, it Item, alvo alvoAlterado) error {
+	switch {
+	case strings.HasPrefix(it.Ref, "ocorrencia:"):
+		id, _ := idDaRef(it.Ref, "ocorrencia:")
+		switch it.Acao {
+		case "apagar":
+			return a.ApagarOcorrencia(ctx, id)
+		case "recriar":
+			var o banco.Ocorrencia
+			if err := json.Unmarshal(alvo.foto, &o); err != nil {
+				return err
+			}
+			_, err := a.restaurarOcorrencia(ctx, o)
+			return err
+		}
+		v := map[string]any{}
+		for c, par := range it.Mudancas {
+			v[c] = par[1]
+		}
+		muda := func(c string) *string {
+			if x, ok := v[c]; ok {
+				return texto(x)
+			}
+			return nil
 		}
 		alt := Alteracao{Status: muda("status"), PagoEm: muda("pago_em"), Pagador: muda("pagador"),
 			Contrapartida: muda("contrapartida"), Observacao: muda("observacao"), Vencimento: muda("vencimento"), DataAlvo: muda("data_alvo")}
-		if fmt.Sprint(v["valor_centavos"]) != fmt.Sprint(cur["valor_centavos"]) {
-			if v["valor_centavos"] == nil {
-				return "", errors.New("nessa versão o valor era vazio; o bux não limpa valor: edite à mão")
+		if x, ok := v["valor_centavos"]; ok {
+			if x == nil {
+				return fmt.Errorf("%s: nessa versão o valor era vazio; o bux não limpa valor: edite à mão", it.Alvo)
 			}
-			n := inteiro(v["valor_centavos"])
+			n := inteiro(x)
 			alt.ValorCentavos = &n
 		}
-		o, err := a.AlterarOcorrencia(ctx, id, alt)
-		return fmt.Sprintf("%s %s restaurada", o.ContaNome, o.Competencia), err
+		_, err := a.AlterarOcorrencia(ctx, id, alt)
+		return err
+	case strings.HasPrefix(it.Ref, "conta:"):
+		id, _ := idDaRef(it.Ref, "conta:")
+		switch it.Acao {
+		case "apagar":
+			return a.ApagarConta(ctx, id)
+		case "recriar":
+			var c banco.Conta
+			if err := json.Unmarshal(alvo.foto, &c); err != nil {
+				return err
+			}
+			return a.recriarConta(ctx, c)
+		}
+		var alt AlteracaoConta
+		for campo, par := range it.Mudancas {
+			v := par[1]
+			n := int(inteiro(v)) // nil vira 0, que limpa
+			switch campo {
+			case "nome":
+				alt.Nome = texto(v)
+			case "conta_hledger":
+				alt.ContaHledger = texto(v)
+			case "tags":
+				alt.Tags = texto(v)
+			case "observacoes":
+				alt.Observacoes = texto(v)
+			case "dia_vencimento":
+				alt.DiaVencimento = &n
+			case "dia_alvo":
+				alt.DiaAlvo = &n
+			case "ativa":
+				b, _ := v.(bool)
+				alt.Ativa = &b
+			case "teto_centavos":
+				t := inteiro(v)
+				alt.TetoCentavos = &t
+			}
+		}
+		_, err := a.AlterarConta(ctx, id, alt)
+		return err
+	case strings.HasPrefix(it.Ref, "transacao:"):
+		if it.Acao == "apagar" {
+			txt, err := a.textoDaTransacao(it.Ref)
+			if err != nil {
+				return err
+			}
+			return a.removerTransacao(ctx, it.Ref, strings.TrimPrefix(it.Alvo, "transação "), txt)
+		}
+		var t struct{ Texto string }
+		json.Unmarshal(alvo.foto, &t)
+		return a.gravarTransacao(ctx, it.Ref, strings.TrimPrefix(it.Alvo, "transação "), t.Texto)
+	case strings.HasPrefix(it.Ref, "arquivo:"):
+		return a.restaurarArquivo(ctx, it.Ref, alvo.foto)
 	}
-	id, err := idDaRef(e.Ref, "conta:")
-	if err != nil {
-		return "", err
-	}
-	atual, err := a.Banco.ObterConta(id)
-	if err != nil {
-		return "", err
-	}
-	v, err := a.versao(e, camposConta(atual), func(s string) (map[string]any, error) {
-		var c banco.Conta
-		err := json.Unmarshal([]byte(s), &c)
-		return camposConta(c), err
-	})
-	if err != nil {
-		return "", err
-	}
-	dia := func(x any) *int { n := int(inteiro(x)); return &n } // nil vira 0, que limpa
-	teto := inteiro(v["teto_centavos"])
-	ativa, _ := v["ativa"].(bool)
-	c, err := a.AlterarConta(ctx, id, AlteracaoConta{Nome: texto(v["nome"]), ContaHledger: texto(v["conta_hledger"]), DiaVencimento: dia(v["dia_vencimento"]),
-		DiaAlvo: dia(v["dia_alvo"]), Ativa: &ativa, Tags: texto(v["tags"]), Observacoes: texto(v["observacoes"]), TetoCentavos: &teto})
-	return "conta " + c.Nome + " restaurada", err
+	return fmt.Errorf("não sei restaurar %q", it.Ref)
 }
 
-// DesfazerCriacao desfaz uma criação: apaga o lançamento, a conta (se não tiver lançamentos),
-// a transação livre ou a agenda gerada (só o que ainda não foi pago).
-func (a *App) DesfazerCriacao(ctx context.Context, eventoID int64) (string, error) {
+// restaurarArquivo põe um arquivo dos dados como estava (null = apagado) e confere o journal.
+func (a *App) restaurarArquivo(ctx context.Context, ref string, foto json.RawMessage) (err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	rel := strings.TrimPrefix(ref, "arquivo:")
+	caminho := filepath.Join(a.Dados, rel)
+	if !strings.HasPrefix(caminho, filepath.Clean(a.Dados)+string(filepath.Separator)) || strings.Contains(rel, "..") {
+		return fmt.Errorf("caminho inválido %q", rel)
+	}
+	var antesFoto, depoisFoto any
+	antes, errA := os.ReadFile(caminho)
+	if errA == nil {
+		antesFoto = string(antes)
+	}
+	defer func() {
+		a.RegistrarVersao(ctx, "restaurar_arquivo", rel, ref, nil, "", so(ref, antesFoto), so(ref, depoisFoto), err)
+	}()
+	if ehNulo(foto) {
+		if err = os.Remove(caminho); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	} else {
+		var s string
+		if err = json.Unmarshal(foto, &s); err != nil {
+			return err
+		}
+		depoisFoto = s
+		os.MkdirAll(filepath.Dir(caminho), 0o755)
+		if err = os.WriteFile(caminho, []byte(s), 0o644); err != nil {
+			return err
+		}
+	}
+	if saida, e := a.Hledger.Rodar(ctx, "check", nil); e != nil {
+		if errA == nil {
+			os.WriteFile(caminho, antes, 0o644)
+		} else {
+			os.Remove(caminho)
+		}
+		return fmt.Errorf("o hledger recusou o journal restaurado (nada mudou): %v %s", e, saida)
+	}
+	return a.commit("arquivo restaurado: " + rel)
+}
+
+// RestaurarVersao põe o objeto do evento como estava logo depois dele (num apagamento, apaga;
+// para trazer de volta, restaure a versão de antes do apagamento). É uma operação nova no histórico.
+func (a *App) RestaurarVersao(ctx context.Context, eventoID int64) (*Item, error) {
 	e, err := a.evento(eventoID)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	if !operacoesDesfaziveis[e.Operacao] {
-		return "", fmt.Errorf("%q não é uma criação: para alterações, restaure uma versão", e.Operacao)
-	}
-	ctx = comMotivo(ctx, fmt.Sprintf("desfez o evento %d", e.ID))
-	switch e.Operacao {
-	case "criar_ocorrencia":
-		id, err := idDaRef(e.Ref, "ocorrencia:")
-		if err != nil {
-			return "", err
+	var ref string
+	var alvo alvoAlterado
+	if f, ok := fotosDe(e); ok && len(f.Depois) > 0 {
+		if len(f.Depois) > 1 {
+			return nil, fmt.Errorf("o evento %d mexeu em %d objetos: use \"voltar tudo a este ponto\"", e.ID, len(f.Depois))
 		}
-		return e.Alvo + " apagada", a.ApagarOcorrencia(ctx, id)
-	case "criar_conta":
-		id, err := idDaRef(e.Ref, "conta:")
-		if err != nil {
-			return "", err
+		for r, foto := range f.Depois {
+			ref, alvo = r, alvoAlterado{foto: foto}
 		}
-		return "conta " + e.Alvo + " apagada", a.ApagarConta(ctx, id)
-	case "gerar_mes":
-		c := strings.TrimPrefix(e.Ref, "mes:")
-		n, err := a.DesfazerGeracao(ctx, c)
-		return fmt.Sprintf("%d ocorrência(s) gerada(s) e não paga(s) de %s apagada(s)", n, c), err
-	default: // lancar_transacao
-		return "transação removida", a.removerTransacao(ctx, e)
+	} else if e.Mudancas != "" && (strings.HasPrefix(e.Ref, "ocorrencia:") || strings.HasPrefix(e.Ref, "conta:")) {
+		atual, err := a.camposAtuais(e.Ref)
+		if err != nil {
+			return nil, err
+		}
+		v, err := a.versaoAntiga(e.Ref, e.ID, atual)
+		if err != nil {
+			return nil, err
+		}
+		ref, alvo = e.Ref, alvoAlterado{campos: v}
+	} else {
+		return nil, fmt.Errorf("%q não guarda versão para restaurar", e.Operacao)
 	}
+	it, err := a.planejar(ref, alvo)
+	if err != nil || it == nil {
+		return it, err // nil: já está nessa versão
+	}
+	return it, a.aplicar(comMotivo(ctx, fmt.Sprintf("restaurou a versão do evento %d", e.ID)), *it, alvo)
+}
+
+func (a *App) camposAtuais(ref string) (map[string]any, error) {
+	if strings.HasPrefix(ref, "ocorrencia:") {
+		id, _ := idDaRef(ref, "ocorrencia:")
+		o, err := a.Banco.Obter(id)
+		if err != nil {
+			return nil, fmt.Errorf("a conta do mês não existe mais e o histórico antigo não guardou o objeto inteiro")
+		}
+		return camposOcorrencia(o), nil
+	}
+	id, _ := idDaRef(ref, "conta:")
+	c, err := a.Banco.ObterConta(id)
+	if err != nil {
+		return nil, err
+	}
+	return camposConta(c), nil
+}
+
+// Plano é o que voltar ao ponto faz (ou faria, na simulação).
+type Plano struct {
+	Evento    int64     `json:"evento"`    // volta ao estado logo depois deste evento (0 = antes de tudo)
+	Quando    time.Time `json:"quando"`    // quando foi esse evento
+	Itens     []Item    `json:"itens"`     // o que muda
+	Bloqueios []string  `json:"bloqueios"` // eventos posteriores que o bux não sabe reverter
+	Feito     bool      `json:"feito"`
+}
+
+// VoltarAoPonto põe tudo o que mudou depois do evento como estava logo depois dele.
+// Com simular, só diz o que faria. Recusa se algum evento posterior não tiver versão guardada.
+func (a *App) VoltarAoPonto(ctx context.Context, eventoID int64, simular bool) (p Plano, err error) {
+	p = Plano{Evento: eventoID, Itens: []Item{}, Bloqueios: []string{}}
+	if eventoID > 0 {
+		l, err := a.Banco.Historico(banco.FiltroHistorico{Antes: eventoID + 1, Limite: 1})
+		if err != nil {
+			return p, err
+		}
+		if len(l) == 0 || l[0].ID != eventoID {
+			return p, banco.ErrNaoEncontrada
+		}
+		p.Quando = l[0].Quando
+	}
+	posteriores, err := a.Banco.Historico(banco.FiltroHistorico{Depois: eventoID, Limite: -1})
+	if err != nil {
+		return p, err
+	}
+	alvos := map[string]alvoAlterado{}
+	var ordem []string
+	antigos := map[string]bool{}
+	for _, e := range posteriores {
+		if e.Erro != "" || semEfeito[e.Operacao] {
+			continue
+		}
+		if f, ok := fotosDe(e); ok && f.Antes != nil {
+			refs := make([]string, 0, len(f.Antes))
+			for r := range f.Antes {
+				refs = append(refs, r)
+			}
+			sort.Strings(refs)
+			for _, r := range refs {
+				if _, visto := alvos[r]; !visto && !antigos[r] {
+					alvos[r] = alvoAlterado{foto: f.Antes[r]}
+					ordem = append(ordem, r)
+				}
+			}
+			continue
+		}
+		if e.Mudancas != "" && (strings.HasPrefix(e.Operacao, "alterar_") || e.Operacao == "ativar_conta") {
+			if _, visto := alvos[e.Ref]; !visto && !antigos[e.Ref] {
+				antigos[e.Ref] = true
+				ordem = append(ordem, e.Ref)
+			}
+			continue
+		}
+		p.Bloqueios = append(p.Bloqueios, fmt.Sprintf("evento %d (%s, %s, %s): sem versão guardada; reverta à mão", e.ID, e.Operacao, e.Alvo, e.Quando.Local().Format("02/01 15:04")))
+	}
+	for r := range antigos {
+		atual, err := a.camposAtuais(r)
+		if err != nil {
+			p.Bloqueios = append(p.Bloqueios, r+": "+err.Error())
+			continue
+		}
+		v, err := a.versaoAntiga(r, eventoID, atual)
+		if err != nil {
+			return p, err
+		}
+		alvos[r] = alvoAlterado{campos: v}
+	}
+	// Contas que voltam a existir antes das contas do mês; contas que somem depois delas.
+	// Ocorrências apagadas antes das recriadas (a mesma conta e mês não podem coexistir).
+	peso := func(r string, it *Item) int {
+		conta := strings.HasPrefix(r, "conta:")
+		switch {
+		case conta && it.Acao != "apagar":
+			return 0
+		case conta:
+			return 3
+		case it.Acao == "apagar":
+			return 1
+		}
+		return 2
+	}
+	type par struct {
+		it   Item
+		alvo alvoAlterado
+	}
+	var pares []par
+	for _, r := range ordem {
+		alvo, ok := alvos[r]
+		if !ok {
+			continue
+		}
+		it, err := a.planejar(r, alvo)
+		if err != nil {
+			p.Bloqueios = append(p.Bloqueios, r+": "+err.Error())
+			continue
+		}
+		if it != nil {
+			pares = append(pares, par{*it, alvo})
+		}
+	}
+	sort.SliceStable(pares, func(i, j int) bool { return peso(pares[i].it.Ref, &pares[i].it) < peso(pares[j].it.Ref, &pares[j].it) })
+	for _, x := range pares {
+		p.Itens = append(p.Itens, x.it)
+	}
+	if simular {
+		return p, nil
+	}
+	if len(p.Bloqueios) > 0 {
+		return p, fmt.Errorf("não dá para voltar a esse ponto: %s", strings.Join(p.Bloqueios, "; "))
+	}
+	defer func() {
+		resumo, _ := json.Marshal(p.Itens)
+		a.Registrar(ctx, "voltar_ao_ponto", fmt.Sprintf("tudo como no evento %d", eventoID), fmt.Sprintf("ponto:%d", eventoID), nil,
+			fmt.Sprintf("%d mudança(s): %s", len(p.Itens), resumo), err)
+	}()
+	ctx = comMotivo(ctx, fmt.Sprintf("voltou tudo ao ponto do evento %d", eventoID))
+	for _, x := range pares {
+		if err = a.aplicar(ctx, x.it, x.alvo); err != nil {
+			return p, fmt.Errorf("%s: %w (o que veio antes já foi aplicado; veja o histórico)", x.it.Alvo, err)
+		}
+	}
+	p.Feito = true
+	return p, nil
+}
+
+// EventoAte é o último evento até o instante (0 se nenhum).
+func (a *App) EventoAte(t time.Time) (int64, error) {
+	l, err := a.Banco.Historico(banco.FiltroHistorico{Limite: -1})
+	if err != nil {
+		return 0, err
+	}
+	var id int64
+	for _, e := range l {
+		if !e.Quando.After(t) {
+			id = e.ID
+		}
+	}
+	return id, nil
 }
 
 // ApagarConta apaga uma conta recorrente sem lançamentos.
@@ -242,8 +642,9 @@ func (a *App) ApagarConta(ctx context.Context, id int64) (err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	c, err := a.Banco.ObterConta(id)
+	ref := fmt.Sprintf("conta:%d", id)
 	defer func() {
-		a.Registrar(ctx, "apagar_conta", c.Nome, fmt.Sprintf("conta:%d", id), contaMudancas(c, banco.Conta{}), "", err)
+		a.RegistrarVersao(ctx, "apagar_conta", c.Nome, ref, contaMudancas(c, banco.Conta{}), "", so(ref, c), so(ref, nil), err)
 	}()
 	if err != nil {
 		return err
@@ -254,25 +655,21 @@ func (a *App) ApagarConta(ctx context.Context, id int64) (err error) {
 	return a.commit("conta apagada: " + c.Nome)
 }
 
-func (a *App) removerTransacao(ctx context.Context, e banco.Evento) (err error) {
+// recriarConta traz de volta uma conta apagada, com o mesmo id se estiver livre.
+func (a *App) recriarConta(ctx context.Context, c banco.Conta) (err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	defer func() { a.Registrar(ctx, "desfazer_transacao", e.Alvo, e.Ref, nil, e.Detalhe, err) }()
-	arq := filepath.Join(a.Dados, ArquivoManual)
-	antes, err := os.ReadFile(arq)
+	var n banco.Conta
+	defer func() {
+		ref := fmt.Sprintf("conta:%d", n.ID)
+		a.RegistrarVersao(ctx, "restaurar_conta", c.Nome, ref, contaMudancas(banco.Conta{}, c), "", so(ref, nil), so(ref, n), err)
+	}()
+	id, err := a.Banco.CriarConta(c)
 	if err != nil {
 		return err
 	}
-	if e.Detalhe == "" || !strings.Contains(string(antes), e.Detalhe) {
-		return fmt.Errorf("a transação não está mais igual em %s (editada ou já removida); remova à mão", ArquivoManual)
-	}
-	depois := strings.Replace(string(antes), e.Detalhe, "", 1)
-	if err = os.WriteFile(arq, []byte(depois), 0o644); err != nil {
+	if n, err = a.Banco.ObterConta(id); err != nil {
 		return err
 	}
-	if saida, e2 := a.Hledger.Rodar(ctx, "check", nil); e2 != nil {
-		os.WriteFile(arq, antes, 0o644)
-		return fmt.Errorf("o hledger recusou o journal sem a transação (nada mudou): %v %s", e2, saida)
-	}
-	return a.commit("transação removida: " + e.Alvo)
+	return a.commit("conta restaurada: " + c.Nome)
 }

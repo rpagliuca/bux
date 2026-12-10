@@ -45,15 +45,36 @@ type Mudancas map[string][2]any
 // Registrar grava a operação no histórico. Falha ao gravar o histórico só vai
 // para o log: a operação já aconteceu.
 func (a *App) Registrar(ctx context.Context, operacao, alvo, ref string, m Mudancas, detalhe string, errOp error) {
-	a.RegistrarVersao(ctx, operacao, alvo, ref, m, detalhe, nil, errOp)
+	a.RegistrarVersao(ctx, operacao, alvo, ref, m, detalhe, nil, nil, errOp)
 }
 
-// RegistrarVersao é o Registrar com a versão completa do objeto depois da operação.
-func (a *App) RegistrarVersao(ctx context.Context, operacao, alvo, ref string, m Mudancas, detalhe string, versao any, errOp error) {
+// Foto é o estado de cada objeto tocado ({ref: objeto}; nil = não existe).
+type Foto map[string]any
+
+func so(ref string, v any) Foto { return Foto{ref: v} }
+
+// Fotos guarda, no evento, os objetos antes e depois da operação: com elas dá para pôr um
+// objeto na versão de qualquer evento e voltar tudo a qualquer ponto do histórico.
+type Fotos struct {
+	Antes  map[string]json.RawMessage `json:"antes"`
+	Depois map[string]json.RawMessage `json:"depois"`
+}
+
+func bruto(f Foto) map[string]json.RawMessage {
+	out := map[string]json.RawMessage{}
+	for k, v := range f {
+		b, _ := json.Marshal(v)
+		out[k] = b
+	}
+	return out
+}
+
+// RegistrarVersao é o Registrar com as fotos dos objetos antes e depois da operação.
+func (a *App) RegistrarVersao(ctx context.Context, operacao, alvo, ref string, m Mudancas, detalhe string, antes, depois Foto, errOp error) {
 	au := autorDe(ctx)
 	e := banco.Evento{Quando: a.Agora(), Autor: au.Quem, Origem: au.Origem, Operacao: operacao, Alvo: alvo, Ref: ref, Detalhe: detalhe}
-	if versao != nil && errOp == nil {
-		b, _ := json.Marshal(versao)
+	if (antes != nil || depois != nil) && errOp == nil {
+		b, _ := json.Marshal(Fotos{Antes: bruto(antes), Depois: bruto(depois)})
 		e.Estado = string(b)
 	}
 	if n := motivoDe(ctx); n != "" {
@@ -105,4 +126,16 @@ func dia(t *time.Time) any {
 }
 
 // Historico lista os eventos, mais recentes primeiro.
-func (a *App) Historico(f banco.FiltroHistorico) ([]banco.Evento, error) { return a.Banco.Historico(f) }
+// Historico lista os eventos sem as fotos (que podem ser grandes), só com quantos objetos cada um tocou.
+func (a *App) Historico(f banco.FiltroHistorico) ([]banco.Evento, error) {
+	l, err := a.Banco.Historico(f)
+	for i := range l {
+		if fo, ok := fotosDe(l[i]); ok {
+			l[i].Objetos = len(fo.Depois)
+		} else if l[i].Erro == "" && l[i].Mudancas != "" && (strings.HasPrefix(l[i].Operacao, "alterar_") || l[i].Operacao == "ativar_conta") {
+			l[i].Objetos = 1
+		}
+		l[i].Estado = ""
+	}
+	return l, err
+}
