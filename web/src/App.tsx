@@ -1,3 +1,4 @@
+import { Assinatura } from "./Logotipo"
 import { useEffect, useState } from "react"
 import Agenda from "./Agenda"
 import Conciliacao from "./Conciliacao"
@@ -29,7 +30,7 @@ export default function App() {
   return (
     <div className="mx-auto max-w-7xl px-4 py-4">
       <header className="mb-4 flex flex-wrap items-center gap-4">
-        <h1 className="text-xl font-semibold tracking-tight">bux</h1>
+        <h1><Assinatura className="h-9 w-auto text-[#061f0c] dark:text-zinc-100" /></h1>
         <nav className="flex gap-1">
           {ABAS.map((a) => (
             <a key={a.id} href={`#${a.id}`}
