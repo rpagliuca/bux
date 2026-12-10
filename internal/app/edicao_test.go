@@ -44,10 +44,17 @@ func TestEdicao(t *testing.T) {
 	if err != nil || o.DataAlvo.Format("02") != "08" {
 		t.Fatalf("alterar datas: %+v %v", o, err)
 	}
-	h, _ := a.Historico(banco.FiltroHistorico{Ref: "ocorrencia:" + itoa(o.ID), Limite: 1})
-	o, err = a.Desfazer(eu, h[0].ID)
-	if err != nil || o.DataAlvo != nil || *o.ValorCentavos != 9000 {
-		t.Fatalf("desfazer: %+v %v", o, err)
+	// Restaurar a versão de quando foi criada (antes de alterar as datas).
+	hs, _ := a.Historico(banco.FiltroHistorico{Ref: "ocorrencia:" + itoa(o.ID)})
+	criacao := hs[len(hs)-1]
+	if _, err := a.RestaurarVersao(eu, criacao.ID); err != nil {
+		t.Fatal(err)
+	}
+	if o, _ = a.Banco.Obter(o.ID); o.DataAlvo != nil || *o.ValorCentavos != 9000 {
+		t.Fatalf("restaurar versão: %+v", o)
+	}
+	if _, err := a.DesfazerCriacao(eu, hs[0].ID); err == nil {
+		t.Error("desfazer uma alteração foi aceito")
 	}
 	if err := a.ApagarOcorrencia(eu, av.ID); err != nil {
 		t.Fatal(err)
@@ -55,26 +62,35 @@ func TestEdicao(t *testing.T) {
 	if _, err := a.Banco.Obter(av.ID); err == nil {
 		t.Error("não apagou")
 	}
-	// Desfazer o apagamento recria; desfazer a criação apaga de novo.
-	h, _ = a.Historico(banco.FiltroHistorico{Ref: "ocorrencia:" + itoa(av.ID), Limite: 1})
-	r, err := a.Desfazer(eu, h[0].ID)
-	if err != nil || r.ContaID != av.ContaID || *r.ValorCentavos != 50000 {
-		t.Fatalf("restaurar: %+v %v", r, err)
+	// Restaurar o apagamento recria; desfazer a criação apaga de novo.
+	h, _ := a.Historico(banco.FiltroHistorico{Ref: "ocorrencia:" + itoa(av.ID), Limite: 1})
+	if _, err := a.RestaurarVersao(eu, h[0].ID); err != nil {
+		t.Fatalf("restaurar apagamento: %v", err)
 	}
-	h, _ = a.Historico(banco.FiltroHistorico{Limite: 1}) // restaurar_ocorrencia
+	h, _ = a.Historico(banco.FiltroHistorico{Limite: 1})
 	if h[0].Operacao != "restaurar_ocorrencia" {
 		t.Fatalf("esperava restaurar_ocorrencia, veio %s", h[0].Operacao)
 	}
-	if err := a.ApagarOcorrencia(eu, r.ID); err != nil {
+	novoID, _ := idDaRef(h[0].Ref, "ocorrencia:")
+	if novoID != av.ID {
+		t.Errorf("restaurou com id %d, era %d", novoID, av.ID)
+	}
+	if err := a.ApagarOcorrencia(eu, novoID); err != nil {
 		t.Fatal(err)
 	}
-	// Desfazer alteração de conta.
-	hc, _ := a.Historico(banco.FiltroHistorico{Ref: "conta:" + itoa(c.ID), Limite: 1})
-	if _, err := a.Desfazer(eu, hc[0].ID); err != nil {
+	// Conta: restaurar a versão da criação (dia 10, sem teto).
+	hk, _ := a.Historico(banco.FiltroHistorico{Ref: "conta:" + itoa(c.ID)})
+	var criarConta banco.Evento
+	for _, e := range hk {
+		if e.Operacao == "criar_conta" && e.Erro == "" {
+			criarConta = e
+		}
+	}
+	if _, err := a.RestaurarVersao(eu, criarConta.ID); err != nil {
 		t.Fatal(err)
 	}
-	if cc, _ := a.Banco.ObterConta(c.ID); cc.DiaVencimento == nil || *cc.DiaVencimento != 10 || cc.TetoCentavos != nil {
-		t.Errorf("desfazer conta: %+v", cc)
+	if cc, _ := a.Banco.ObterConta(c.ID); cc.DiaVencimento == nil || *cc.DiaVencimento != 10 || cc.TetoCentavos != nil || cc.DiaAlvo != nil {
+		t.Errorf("restaurar conta: %+v", cc)
 	}
 	todos, _ := a.Historico(banco.FiltroHistorico{})
 	ops := map[string]int{}
@@ -115,5 +131,39 @@ func TestInjecaoNoJournal(t *testing.T) {
 	o, _ := a.CriarOcorrencia(eu, NovaOcorrencia{ContaID: c.ID, Competencia: "2026-03", ValorCentavos: p(int64(100))})
 	if _, err := a.AlterarOcorrencia(eu, o.ID, Alteracao{Contrapartida: p("ativos:x  R$ 1\n2026-01-01 x")}); err == nil {
 		t.Error("contrapartida com quebra de linha aceita")
+	}
+}
+
+// O caso 15, 8, 7; restaurar a versão da ação 2 dá 8 (e a da 1 dá 15), sem perder nada.
+func TestRestaurarVersao(t *testing.T) {
+	a := novo(t)
+	c, _ := a.CriarConta(eu, AlteracaoConta{Nome: p("conta1"), ContaHledger: p("despesas:x")})
+	o, _ := a.CriarOcorrencia(eu, NovaOcorrencia{ContaID: c.ID, Competencia: "2026-03", ValorCentavos: p(int64(100))})
+	var ev []int64
+	for _, v := range []int64{1500, 800, 700} {
+		a.AlterarOcorrencia(eu, o.ID, Alteracao{ValorCentavos: p(v)})
+		h, _ := a.Historico(banco.FiltroHistorico{Limite: 1})
+		ev = append(ev, h[0].ID)
+	}
+	for _, caso := range []struct {
+		evento int64
+		quero  int64
+	}{{ev[1], 800}, {ev[0], 1500}, {ev[2], 700}} {
+		if _, err := a.RestaurarVersao(eu, caso.evento); err != nil {
+			t.Fatal(err)
+		}
+		if x, _ := a.Banco.Obter(o.ID); *x.ValorCentavos != caso.quero {
+			t.Errorf("evento %d: %d, quero %d", caso.evento, *x.ValorCentavos, caso.quero)
+		}
+	}
+	// Sem a versão guardada (eventos antigos), reconstrói pelas mudanças posteriores.
+	if _, err := a.Banco.DB().Exec(`UPDATE historico SET estado = ''`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.RestaurarVersao(eu, ev[1]); err != nil {
+		t.Fatal(err)
+	}
+	if x, _ := a.Banco.Obter(o.ID); *x.ValorCentavos != 800 {
+		t.Errorf("reconstruída: %d, quero 800", *x.ValorCentavos)
 	}
 }

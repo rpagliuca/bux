@@ -29,6 +29,7 @@ func Novo(a *app.App, frontend http.Handler) http.Handler {
 	mux.HandleFunc("DELETE /api/ocorrencias/{id}", s.apagarOcorrencia)
 	mux.HandleFunc("POST /api/contas", s.criarConta)
 	mux.HandleFunc("POST /api/historico/{id}/desfazer", s.desfazerEvento)
+	mux.HandleFunc("POST /api/historico/{id}/restaurar", s.restaurarVersao)
 	mux.HandleFunc("GET /api/contas-hledger", s.contasHledger)
 	mux.HandleFunc("GET /api/extratos/regras", s.regras)
 	mux.HandleFunc("GET /api/meses", s.meses)
@@ -343,17 +344,25 @@ func (s *servidor) criarConta(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *servidor) desfazerEvento(w http.ResponseWriter, r *http.Request) {
+	s.porEvento(w, r, s.a.DesfazerCriacao)
+}
+
+func (s *servidor) restaurarVersao(w http.ResponseWriter, r *http.Request) {
+	s.porEvento(w, r, s.a.RestaurarVersao)
+}
+
+func (s *servidor) porEvento(w http.ResponseWriter, r *http.Request, f func(context.Context, int64) (string, error)) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		falhar(w, err)
 		return
 	}
-	o, err := s.a.Desfazer(ctx(r), id)
+	msg, err := f(ctx(r), id)
 	if err != nil {
 		falhar(w, err)
 		return
 	}
-	responder(w, http.StatusOK, ParaJSON(o))
+	responder(w, http.StatusOK, map[string]string{"resultado": msg})
 }
 
 // contasHledger lista as contas do hledger e as das contas recorrentes, para sugerir ao digitar.

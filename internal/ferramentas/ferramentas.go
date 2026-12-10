@@ -17,7 +17,7 @@ import (
 const instrucoes = `bux: finanças pessoais sobre o hledger. A agenda (contas recorrentes e a ocorrência de cada mês, com status) fica no banco do bux; as transações ficam no hledger. Valores em centavos nas ferramentas da agenda.
 Status: a_pagar, pago, sem_consumo, pago_por_terceiro, cancelado, previsao, desconhecido, em_cancelamento (pediu para cancelar; pode vir residual), em_contratacao (cobrança pode começar).
 Rotina: a agenda do mês atual e do próximo é criada sozinha; ao pagar, marcar_pago com o valor real e a data (gera a transação no hledger com a tag bux:<id>). "O que vence esta semana?": agenda com status a_pagar e o mês atual. Relatórios: relatorio_hledger (bal, is, bs, cf, reg...), só leitura.
-Lançar conta nova ou avulsa num mês: lancar_conta; contas recorrentes: criar_conta, alterar_conta; apagar um lançamento: apagar_ocorrencia. Toda alteração (de qualquer origem) fica no historico, e alterar_ocorrencia pode ser desfeita com desfazer. Extratos: importar_extrato (simular primeiro); conciliacao pareia agenda e extrato.
+Lançar conta nova ou avulsa num mês: lancar_conta; contas recorrentes: criar_conta, alterar_conta; apagar um lançamento: apagar_ocorrencia. Toda alteração (de qualquer origem) fica no historico; alterações não se desfazem: restaurar_versao volta o objeto à versão de um evento; criações saem com desfazer_criacao. Extratos: importar_extrato (simular primeiro); conciliacao pareia agenda e extrato.
 Ao alterar algo, diga o que ficou gravado (conta, mês, status, valor).`
 
 // Ferramentas guarda o app.
@@ -43,7 +43,8 @@ func (f *Ferramentas) Servidor() *mcp.Server {
 	mcp.AddTool(s, &mcp.Tool{Name: "criar_conta", Description: "Cria uma conta recorrente (nome, conta_hledger, dia_vencimento, dia_alvo, tags, observacoes). Ativa: entra na agenda do mês atual e do próximo na geração automática."}, f.criarConta)
 	mcp.AddTool(s, &mcp.Tool{Name: "alterar_conta", Description: "Altera uma conta recorrente: nome, conta_hledger, dias de vencimento e alvo (0 limpa), ativa, tags, observacoes. Meses já lançados não mudam de data."}, f.alterarConta)
 	mcp.AddTool(s, &mcp.Tool{Name: "historico", Description: "Histórico de alterações (quem, quando, de onde, o que mudou), mais recentes primeiro; filtro opcional por ref, como ocorrencia:123 ou conta:5."}, f.historico)
-	mcp.AddTool(s, &mcp.Tool{Name: "desfazer", Description: "Desfaz uma operação do histórico (id do evento): alteração de conta do mês ou de conta recorrente (volta os campos), lançamento (apaga) ou apagamento (restaura)."}, f.desfazer)
+	mcp.AddTool(s, &mcp.Tool{Name: "restaurar_versao", Description: "Põe a conta do mês ou a conta recorrente de um evento do histórico (id) de volta como estava logo depois dele; é uma alteração nova, nada se perde. Num apagamento, recria o que foi apagado. Alterações não se desfazem: restaura-se uma versão."}, f.restaurar)
+	mcp.AddTool(s, &mcp.Tool{Name: "desfazer_criacao", Description: "Desfaz uma criação registrada no histórico (id do evento): lançamento de conta no mês (apaga), conta recorrente sem lançamentos (apaga), transação livre (remove do manual.journal) ou agenda gerada (apaga o que não foi pago)."}, f.desfazer)
 	mcp.AddTool(s, &mcp.Tool{Name: "lancar_transacao", Description: "Grava uma transação livre do hledger em manual.journal (transferência entre contas, compra de ativo, saldo inicial, ajuste): data AAAA-MM-DD, descrição e lançamentos [{conta, valor_centavos}]; os valores somam zero ou um fica sem valor. Conferida com hledger check antes de gravar."}, f.lancarTransacao)
 	mcp.AddTool(s, &mcp.Tool{Name: "baixar_a_conciliar", Description: "Zera o saldo de 'ativos:a conciliar' acumulado antes de uma data (AAAA-MM-DD), contra patrimônio:pagamentos sem extrato: para pagamentos de antes de haver extratos importados, que nunca vão parear. Grava em manual.journal."}, f.baixa)
 	return s
@@ -124,9 +125,19 @@ func (f *Ferramentas) historico(_ context.Context, _ *mcp.CallToolRequest, in Fi
 	return nil, Eventos{l}, err
 }
 
-func (f *Ferramentas) desfazer(ctx context.Context, req *mcp.CallToolRequest, in ID) (*mcp.CallToolResult, servidor.OcorrenciaJSON, error) {
-	o, err := f.a.Desfazer(autor(ctx, req), in.ID)
-	return nil, servidor.ParaJSON(o), err
+// Resultado descreve o que foi feito.
+type Resultado struct {
+	Resultado string `json:"resultado"`
+}
+
+func (f *Ferramentas) desfazer(ctx context.Context, req *mcp.CallToolRequest, in ID) (*mcp.CallToolResult, Resultado, error) {
+	msg, err := f.a.DesfazerCriacao(autor(ctx, req), in.ID)
+	return nil, Resultado{msg}, err
+}
+
+func (f *Ferramentas) restaurar(ctx context.Context, req *mcp.CallToolRequest, in ID) (*mcp.CallToolResult, Resultado, error) {
+	msg, err := f.a.RestaurarVersao(autor(ctx, req), in.ID)
+	return nil, Resultado{msg}, err
 }
 
 // PedidoConciliacao filtra a conciliação.

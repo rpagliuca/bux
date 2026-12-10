@@ -15,6 +15,8 @@ const OPERACOES: Record<string, string> = {
   alterar_conta: "Alterou conta",
   lancar_transacao: "Lançou transação",
   restaurar_ocorrencia: "Restaurou conta do mês",
+  apagar_conta: "Apagou conta",
+  desfazer_transacao: "Removeu transação",
 }
 const CAMPOS: Record<string, string> = {
   status: "status", valor_centavos: "valor", pago_em: "pago em", pagador: "quem paga",
@@ -31,6 +33,20 @@ function valor(campo: string, v: unknown): string {
 
 const quando = (s: string) => new Date(s).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "medium" })
 
+// Operações que marcam uma versão de um objeto (para "restaurar esta versão").
+const VERSAO = ["alterar_ocorrencia", "criar_ocorrencia", "restaurar_ocorrencia", "alterar_conta", "criar_conta", "ativar_conta"]
+// Criações: só elas têm "desfazer".
+const CRIACOES = ["criar_ocorrencia", "criar_conta", "lancar_transacao", "gerar_mes"]
+
+// A primeira linha do detalhe diz por que a operação aconteceu, quando veio de um restaurar ou desfazer.
+function motivo(d: string) {
+  const l = d.split("\n")[0]
+  return /^(restaurou a versão|desfez o evento)/.test(l) ? l : ""
+}
+function semMotivo(d: string) {
+  return (motivo(d) ? d.split("\n").slice(1).join("\n") : d).replace(/(^|\n)estado: .*/s, "").trim()
+}
+
 export default function Historico() {
   const [lista, setLista] = useState<Evento[]>([])
   const [fim, setFim] = useState(false)
@@ -38,6 +54,7 @@ export default function Historico() {
   const [op, setOp] = useState("")
   const [busca, setBusca] = useState("")
   const [soFalhas, setSoFalhas] = useState(false)
+  const [aviso, setAviso] = useState("")
 
   const carregar = useCallback((antes?: number) => {
     api.historico(antes ? { antes: String(antes), limite: "200" } : { limite: "200" })
@@ -46,10 +63,17 @@ export default function Historico() {
   }, [])
   useEffect(() => carregar(), [carregar])
 
-  async function desfazer(e: Evento) {
-    if (!confirm(`Desfazer “${OPERACOES[e.operacao] ?? e.operacao}” em ${e.alvo}?`)) return
+  async function agir(e: Evento, acao: "desfazer" | "restaurar") {
+    const pergunta = acao === "desfazer"
+      ? `Desfazer “${OPERACOES[e.operacao] ?? e.operacao}” em ${e.alvo}? (apaga o que foi criado)`
+      : e.operacao === "apagar_ocorrencia"
+        ? `Restaurar ${e.alvo}, que foi apagada?`
+        : `Pôr ${e.alvo} de volta como estava logo depois desta operação? (vira uma alteração nova; nada se perde)`
+    if (!confirm(pergunta)) return
     try {
-      await api.desfazer(e.id)
+      setErro("")
+      const r = acao === "desfazer" ? await api.desfazer(e.id) : await api.restaurar(e.id)
+      setAviso(r.resultado)
       carregar()
     } catch (x) { setErro(String(x)) }
   }
@@ -66,6 +90,7 @@ export default function Historico() {
         <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={soFalhas} onChange={(e) => setSoFalhas(e.target.checked)} /> só falhas</label>
         <button className="btn ml-auto" onClick={() => carregar()}>Atualizar</button>
       </div>
+      {aviso && <p className="rounded-md bg-emerald-100 px-3 py-2 text-sm text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-200">{aviso}</p>}
       {erro && <p className="rounded-md bg-rose-100 px-3 py-2 text-sm text-rose-900 dark:bg-rose-900/40 dark:text-rose-200">{erro}</p>}
       <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
         <table className="w-full text-sm">
@@ -86,11 +111,22 @@ export default function Historico() {
                     {Object.entries(m).map(([c, [de, para]]) => (
                       <div key={c}><span className="text-zinc-500">{CAMPOS[c] ?? c}:</span> {valor(c, de)} → <b>{valor(c, para)}</b></div>
                     ))}
-                    {e.operacao !== "alterar_ocorrencia" && e.operacao !== "apagar_ocorrencia" && e.detalhe && <div className="whitespace-pre-wrap text-xs text-zinc-500">{e.detalhe}</div>}
+                    {motivo(e.detalhe) && <div className="text-xs italic text-zinc-500">{motivo(e.detalhe)}</div>}
+                    {e.operacao !== "alterar_ocorrencia" && e.operacao !== "apagar_ocorrencia" && e.operacao !== "criar_ocorrencia" && semMotivo(e.detalhe) && <div className="whitespace-pre-wrap text-xs text-zinc-500">{semMotivo(e.detalhe)}</div>}
                     {e.operacao === "alterar_ocorrencia" && !e.erro && Object.keys(m).length === 0 && <div className="text-xs text-zinc-500">nada mudou</div>}
                     {e.erro && <div className="text-xs text-rose-700 dark:text-rose-300">falhou: {e.erro}</div>}
-                    {!e.erro && ((["alterar_ocorrencia", "alterar_conta"].includes(e.operacao) && Object.keys(m).length > 0) || e.operacao === "criar_ocorrencia" || (e.operacao === "apagar_ocorrencia" && e.detalhe.startsWith("estado: "))) && (
-                      <button className="btn mt-1 !text-xs" onClick={() => desfazer(e)}>Desfazer</button>
+                    {!e.erro && (
+                      <div className="mt-1 flex gap-1">
+                        {VERSAO.includes(e.operacao) && (
+                          <button className="btn !text-xs" title="Põe o objeto de volta como estava logo depois desta operação" onClick={() => agir(e, "restaurar")}>Restaurar esta versão</button>
+                        )}
+                        {e.operacao === "apagar_ocorrencia" && e.detalhe.includes("estado: ") && (
+                          <button className="btn !text-xs" onClick={() => agir(e, "restaurar")}>Restaurar</button>
+                        )}
+                        {CRIACOES.includes(e.operacao) && (
+                          <button className="btn !text-xs" title="Apaga o que esta operação criou" onClick={() => agir(e, "desfazer")}>Desfazer</button>
+                        )}
+                      </div>
                     )}
                   </td>
                 </tr>

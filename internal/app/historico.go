@@ -5,12 +5,24 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/rpagliuca/bux/internal/banco"
 )
 
 type chaveAutor struct{}
+type chaveMotivo struct{}
+
+// comMotivo anota no contexto por que a operação foi feita (vai para o detalhe do histórico).
+func comMotivo(ctx context.Context, motivo string) context.Context {
+	return context.WithValue(ctx, chaveMotivo{}, motivo)
+}
+
+func motivoDe(ctx context.Context) string {
+	s, _ := ctx.Value(chaveMotivo{}).(string)
+	return s
+}
 
 // Autor é quem pediu a operação: o e-mail do login (ou "local", "sistema") e por onde (web, mcp, cli, sistema).
 type Autor struct{ Quem, Origem string }
@@ -33,8 +45,20 @@ type Mudancas map[string][2]any
 // Registrar grava a operação no histórico. Falha ao gravar o histórico só vai
 // para o log: a operação já aconteceu.
 func (a *App) Registrar(ctx context.Context, operacao, alvo, ref string, m Mudancas, detalhe string, errOp error) {
+	a.RegistrarVersao(ctx, operacao, alvo, ref, m, detalhe, nil, errOp)
+}
+
+// RegistrarVersao é o Registrar com a versão completa do objeto depois da operação.
+func (a *App) RegistrarVersao(ctx context.Context, operacao, alvo, ref string, m Mudancas, detalhe string, versao any, errOp error) {
 	au := autorDe(ctx)
 	e := banco.Evento{Quando: a.Agora(), Autor: au.Quem, Origem: au.Origem, Operacao: operacao, Alvo: alvo, Ref: ref, Detalhe: detalhe}
+	if versao != nil && errOp == nil {
+		b, _ := json.Marshal(versao)
+		e.Estado = string(b)
+	}
+	if n := motivoDe(ctx); n != "" {
+		e.Detalhe = strings.TrimSpace(n + "\n" + e.Detalhe)
+	}
 	if len(m) > 0 {
 		b, _ := json.Marshal(m)
 		e.Mudancas = string(b)

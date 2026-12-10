@@ -83,7 +83,7 @@ func (a *App) AlterarOcorrencia(ctx context.Context, id int64, alt Alteracao) (o
 	pedido, _ := json.Marshal(alt)
 	ref := fmt.Sprintf("ocorrencia:%d", id)
 	defer func() {
-		a.Registrar(ctx, "alterar_ocorrencia", antes.ContaNome+" "+antes.Competencia, ref, diferencas(antes, o), "pedido: "+string(pedido), err)
+		a.RegistrarVersao(ctx, "alterar_ocorrencia", antes.ContaNome+" "+antes.Competencia, ref, diferencas(antes, o), "pedido: "+string(pedido), o, err)
 	}()
 	if err != nil {
 		return antes, err
@@ -290,7 +290,9 @@ func (a *App) AtivarConta(ctx context.Context, id int64, ativa bool) (err error)
 	defer a.mu.Unlock()
 	c, err := a.Banco.ObterConta(id)
 	defer func() {
-		a.Registrar(ctx, "ativar_conta", c.Nome, fmt.Sprintf("conta:%d", id), Mudancas{"ativa": {c.Ativa, ativa}}, "", err)
+		depois := c
+		depois.Ativa = ativa
+		a.RegistrarVersao(ctx, "ativar_conta", c.Nome, fmt.Sprintf("conta:%d", id), Mudancas{"ativa": {c.Ativa, ativa}}, "", depois, err)
 	}()
 	if err != nil {
 		return err

@@ -81,6 +81,11 @@ func Abrir(caminho string) (*Banco, error) {
 		db.Close()
 		return nil, err
 	}
+	// estado: a versão completa do objeto depois da operação (para "restaurar esta versão").
+	if err := b.colunaNova("historico", "estado", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		db.Close()
+		return nil, err
+	}
 	// nome_origem: o nome da conta na planilha, para reimportar mesmo depois de renomeada no bux.
 	if err := b.colunaNova("contas", "nome_origem", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		db.Close()
@@ -166,18 +171,26 @@ func (b *Banco) SalvarOcorrencia(o Ocorrencia) (int64, error) {
 	if !statusValido(o.Status) {
 		return 0, fmt.Errorf("status inválido: %q", o.Status)
 	}
-	var id int64
+	// Id novo nunca reaproveita o de uma ocorrência apagada: o histórico aponta para ele.
+	// Na atualização (mesma conta e competência), o id existente fica.
+	id := o.ID
+	if id == 0 {
+		var err error
+		if id, err = b.proximoID("ocorrencias", "ocorrencia:"); err != nil {
+			return 0, err
+		}
+	}
 	err := b.db.QueryRow(`
-		INSERT INTO ocorrencias (conta_id, competencia, vencimento, data_alvo, valor_centavos, status,
+		INSERT INTO ocorrencias (id, conta_id, competencia, vencimento, data_alvo, valor_centavos, status,
 			pagador, contrapartida, situacao_original, pago_em, origem, observacao)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(conta_id, competencia) DO UPDATE SET vencimento=excluded.vencimento,
 			data_alvo=excluded.data_alvo, valor_centavos=excluded.valor_centavos, status=excluded.status,
 			pagador=excluded.pagador, contrapartida=excluded.contrapartida,
 			situacao_original=excluded.situacao_original, pago_em=excluded.pago_em, origem=excluded.origem,
 			observacao=excluded.observacao
 		RETURNING id`,
-		o.ContaID, o.Competencia, dataOuNulo(o.Vencimento), dataOuNulo(o.DataAlvo), o.ValorCentavos,
+		id, o.ContaID, o.Competencia, dataOuNulo(o.Vencimento), dataOuNulo(o.DataAlvo), o.ValorCentavos,
 		o.Status, o.Pagador, o.Contrapartida, o.SituacaoOriginal, dataOuNulo(o.PagoEm), o.Origem, o.Observacao).Scan(&id)
 	return id, err
 }
@@ -380,12 +393,13 @@ type Evento struct {
 	Mudancas string    `json:"mudancas"`
 	Detalhe  string    `json:"detalhe"`
 	Erro     string    `json:"erro"`
+	Estado   string    `json:"estado,omitempty"` // JSON do objeto depois da operação
 }
 
 // Registrar grava um evento no histórico.
 func (b *Banco) Registrar(e Evento) error {
-	_, err := b.db.Exec(`INSERT INTO historico (quando, autor, origem, operacao, alvo, ref, mudancas, detalhe, erro) VALUES (?,?,?,?,?,?,?,?,?)`,
-		e.Quando.UTC().Format(time.RFC3339Nano), e.Autor, e.Origem, e.Operacao, e.Alvo, e.Ref, e.Mudancas, e.Detalhe, e.Erro)
+	_, err := b.db.Exec(`INSERT INTO historico (quando, autor, origem, operacao, alvo, ref, mudancas, detalhe, erro, estado) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+		e.Quando.UTC().Format(time.RFC3339Nano), e.Autor, e.Origem, e.Operacao, e.Alvo, e.Ref, e.Mudancas, e.Detalhe, e.Erro, e.Estado)
 	return err
 }
 
@@ -398,7 +412,7 @@ type FiltroHistorico struct {
 
 // Historico devolve os eventos mais recentes primeiro.
 func (b *Banco) Historico(f FiltroHistorico) ([]Evento, error) {
-	q := `SELECT id, quando, autor, origem, operacao, alvo, ref, mudancas, detalhe, erro FROM historico WHERE 1=1`
+	q := `SELECT id, quando, autor, origem, operacao, alvo, ref, mudancas, detalhe, erro, estado FROM historico WHERE 1=1`
 	var args []any
 	if f.Ref != "" {
 		q += " AND ref = ?"
@@ -422,7 +436,7 @@ func (b *Banco) Historico(f FiltroHistorico) ([]Evento, error) {
 	for rows.Next() {
 		var e Evento
 		var quando string
-		if err := rows.Scan(&e.ID, &quando, &e.Autor, &e.Origem, &e.Operacao, &e.Alvo, &e.Ref, &e.Mudancas, &e.Detalhe, &e.Erro); err != nil {
+		if err := rows.Scan(&e.ID, &quando, &e.Autor, &e.Origem, &e.Operacao, &e.Alvo, &e.Ref, &e.Mudancas, &e.Detalhe, &e.Erro, &e.Estado); err != nil {
 			return nil, err
 		}
 		e.Quando, _ = time.Parse(time.RFC3339Nano, quando)
@@ -448,9 +462,13 @@ func (b *Banco) ObterConta(id int64) (Conta, error) {
 // CriarConta insere uma conta nova; recusa nome repetido.
 func (b *Banco) CriarConta(c Conta) (int64, error) {
 	var id int64
-	err := b.db.QueryRow(`INSERT INTO contas (nome, conta_hledger, dia_vencimento, dia_alvo, ativa, ordem, observacoes, tags, teto_centavos)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-		c.Nome, c.ContaHledger, c.DiaVencimento, c.DiaAlvo, c.Ativa, c.Ordem, c.Observacoes, c.Tags, c.TetoCentavos).Scan(&id)
+	id, err := b.proximoID("contas", "conta:")
+	if err != nil {
+		return 0, err
+	}
+	err = b.db.QueryRow(`INSERT INTO contas (id, nome, conta_hledger, dia_vencimento, dia_alvo, ativa, ordem, observacoes, tags, teto_centavos)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+		id, c.Nome, c.ContaHledger, c.DiaVencimento, c.DiaAlvo, c.Ativa, c.Ordem, c.Observacoes, c.Tags, c.TetoCentavos).Scan(&id)
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		return 0, fmt.Errorf("já existe uma conta chamada %q", c.Nome)
 	}
@@ -556,4 +574,43 @@ func (b *Banco) colunaNova(tabela, coluna, tipo string) error {
 	}
 	_, err := b.db.Exec(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", tabela, coluna, tipo))
 	return err
+}
+
+// ApagarConta remove uma conta sem lançamentos.
+func (b *Banco) ApagarConta(id int64) error {
+	var n int
+	if err := b.db.QueryRow(`SELECT count(*) FROM ocorrencias WHERE conta_id = ?`, id).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return fmt.Errorf("a conta tem %d lançamento(s); apague-os antes ou desative a conta", n)
+	}
+	r, err := b.db.Exec(`DELETE FROM contas WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := r.RowsAffected(); n == 0 {
+		return ErrNaoEncontrada
+	}
+	return nil
+}
+
+// DB expõe a conexão (testes).
+func (b *Banco) DB() *sql.DB { return b.db }
+
+// proximoID é maior que qualquer id da tabela e que qualquer id citado no histórico
+// (ref "prefixo<id>"), para um objeto novo nunca herdar o histórico de um apagado.
+func (b *Banco) proximoID(tabela, prefixo string) (int64, error) {
+	var n int64
+	err := b.db.QueryRow(fmt.Sprintf(`SELECT max(ifnull((SELECT max(id) FROM %s), 0),
+		ifnull((SELECT max(CAST(substr(ref, %d) AS INTEGER)) FROM historico WHERE ref LIKE ?), 0)) + 1`, tabela, len(prefixo)+1),
+		prefixo+"%").Scan(&n)
+	return n, err
+}
+
+// IDLivre diz se o id não está em uso na tabela de ocorrências.
+func (b *Banco) IDLivre(id int64) (bool, error) {
+	var n int
+	err := b.db.QueryRow(`SELECT count(*) FROM ocorrencias WHERE id = ?`, id).Scan(&n)
+	return n == 0, err
 }

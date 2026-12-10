@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -36,7 +35,7 @@ func (a *App) CriarOcorrencia(ctx context.Context, n NovaOcorrencia) (o banco.Oc
 	pedido, _ := json.Marshal(n)
 	defer func() {
 		alvo := strings.TrimSpace(o.ContaNome + " " + n.Competencia)
-		a.Registrar(ctx, "criar_ocorrencia", alvo, fmt.Sprintf("ocorrencia:%d", o.ID), diferencas(banco.Ocorrencia{}, o), "pedido: "+string(pedido), err)
+		a.RegistrarVersao(ctx, "criar_ocorrencia", alvo, fmt.Sprintf("ocorrencia:%d", o.ID), diferencas(banco.Ocorrencia{}, o), "pedido: "+string(pedido), o, err)
 	}()
 	if _, err := time.Parse("2006-01", n.Competencia); err != nil {
 		return o, errors.New("competência: use AAAA-MM")
@@ -85,7 +84,7 @@ func (a *App) CriarOcorrencia(ctx context.Context, n NovaOcorrencia) (o banco.Oc
 			return o, err
 		}
 		o.ContaID, o.ContaNome = c.ID, c.Nome
-		a.Registrar(ctx, "criar_conta", c.Nome, fmt.Sprintf("conta:%d", c.ID), Mudancas{"conta_hledger": {nil, hl}, "ativa": {nil, c.Ativa}}, "criada ao lançar em "+n.Competencia, nil)
+		a.RegistrarVersao(ctx, "criar_conta", c.Nome, fmt.Sprintf("conta:%d", c.ID), Mudancas{"conta_hledger": {nil, hl}, "ativa": {nil, c.Ativa}}, "criada ao lançar em "+n.Competencia, c, nil)
 	default:
 		return o, errors.New("informe conta_id ou nova_conta")
 	}
@@ -174,7 +173,7 @@ func (a *App) CriarConta(ctx context.Context, alt AlteracaoConta) (c banco.Conta
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	defer func() {
-		a.Registrar(ctx, "criar_conta", c.Nome, fmt.Sprintf("conta:%d", c.ID), contaMudancas(banco.Conta{}, c), "", err)
+		a.RegistrarVersao(ctx, "criar_conta", c.Nome, fmt.Sprintf("conta:%d", c.ID), contaMudancas(banco.Conta{}, c), "", c, err)
 	}()
 	c = banco.Conta{Ativa: true}
 	if err = aplicarConta(&c, alt); err != nil {
@@ -193,7 +192,7 @@ func (a *App) AlterarConta(ctx context.Context, id int64, alt AlteracaoConta) (c
 	antes, err := a.Banco.ObterConta(id)
 	c = antes
 	defer func() {
-		a.Registrar(ctx, "alterar_conta", antes.Nome, fmt.Sprintf("conta:%d", id), contaMudancas(antes, c), "", err)
+		a.RegistrarVersao(ctx, "alterar_conta", antes.Nome, fmt.Sprintf("conta:%d", id), contaMudancas(antes, c), "", c, err)
 	}()
 	if err != nil {
 		return c, err
@@ -262,124 +261,6 @@ func aplicarConta(c *banco.Conta, alt AlteracaoConta) error {
 	return nil
 }
 
-// Desfazer volta uma alteração de ocorrência registrada no histórico aos valores de antes.
-func (a *App) Desfazer(ctx context.Context, eventoID int64) (banco.Ocorrencia, error) {
-	l, err := a.Banco.Historico(banco.FiltroHistorico{Antes: eventoID + 1, Limite: 1})
-	if err != nil {
-		return banco.Ocorrencia{}, err
-	}
-	if len(l) == 0 || l[0].ID != eventoID {
-		return banco.Ocorrencia{}, banco.ErrNaoEncontrada
-	}
-	e := l[0]
-	if e.Erro != "" {
-		return banco.Ocorrencia{}, errors.New("essa operação falhou; não há o que desfazer")
-	}
-	refID := func(prefixo string) int64 {
-		n, _ := strconv.ParseInt(strings.TrimPrefix(e.Ref, prefixo), 10, 64)
-		return n
-	}
-	switch e.Operacao {
-	case "alterar_ocorrencia":
-	case "criar_ocorrencia":
-		return banco.Ocorrencia{}, a.ApagarOcorrencia(ctx, refID("ocorrencia:"))
-	case "apagar_ocorrencia":
-		if !strings.HasPrefix(e.Detalhe, prefixoEstado) {
-			return banco.Ocorrencia{}, errors.New("esse apagamento é de antes do bux guardar o estado; não dá para restaurar")
-		}
-		var o banco.Ocorrencia
-		if err := json.Unmarshal([]byte(strings.TrimPrefix(e.Detalhe, prefixoEstado)), &o); err != nil {
-			return o, err
-		}
-		return a.restaurarOcorrencia(ctx, o)
-	case "alterar_conta":
-		var m map[string][2]any
-		if err := json.Unmarshal([]byte(e.Mudancas), &m); err != nil || len(m) == 0 {
-			return banco.Ocorrencia{}, errors.New("nada a desfazer")
-		}
-		var alt AlteracaoConta
-		for campo, par := range m {
-			v := par[0]
-			s := ""
-			if v != nil {
-				s = fmt.Sprint(v)
-			}
-			num := func() *int {
-				n := 0
-				if f, ok := v.(float64); ok {
-					n = int(f)
-				}
-				return &n
-			}
-			switch campo {
-			case "nome":
-				alt.Nome = &s
-			case "conta_hledger":
-				alt.ContaHledger = &s
-			case "tags":
-				alt.Tags = &s
-			case "observacoes":
-				alt.Observacoes = &s
-			case "dia_vencimento":
-				alt.DiaVencimento = num()
-			case "dia_alvo":
-				alt.DiaAlvo = num()
-			case "ativa":
-				b, _ := v.(bool)
-				alt.Ativa = &b
-			case "teto_centavos":
-				n := int64(*num())
-				alt.TetoCentavos = &n
-			}
-		}
-		_, err := a.AlterarConta(ctx, refID("conta:"), alt)
-		return banco.Ocorrencia{}, err
-	default:
-		return banco.Ocorrencia{}, fmt.Errorf("não dá para desfazer %q pelo bux", e.Operacao)
-	}
-	if !strings.HasPrefix(e.Ref, "ocorrencia:") || e.Mudancas == "" {
-		return banco.Ocorrencia{}, errors.New("nada a desfazer")
-	}
-	id := refID("ocorrencia:")
-	var m map[string][2]any
-	if err := json.Unmarshal([]byte(e.Mudancas), &m); err != nil {
-		return banco.Ocorrencia{}, err
-	}
-	var alt Alteracao
-	txt := func(v any) *string {
-		s := ""
-		if v != nil {
-			s = fmt.Sprint(v)
-		}
-		return &s
-	}
-	for campo, par := range m {
-		v := par[0]
-		switch campo {
-		case "status":
-			alt.Status = txt(v)
-		case "valor_centavos":
-			if v == nil {
-				return banco.Ocorrencia{}, errors.New("o valor antes era vazio: limpe à mão")
-			}
-			n := int64(v.(float64))
-			alt.ValorCentavos = &n
-		case "pago_em":
-			alt.PagoEm = txt(v)
-		case "pagador":
-			alt.Pagador = txt(v)
-		case "contrapartida":
-			alt.Contrapartida = txt(v)
-		case "observacao":
-			alt.Observacao = txt(v)
-		case "vencimento":
-			alt.Vencimento = txt(v)
-		case "data_alvo":
-			alt.DataAlvo = txt(v)
-		}
-	}
-	return a.AlterarOcorrencia(ctx, id, alt)
-}
 
 // validarContaHledger recusa nomes de conta que quebrariam o journal.
 func validarContaHledger(campo, v string) error {
@@ -404,7 +285,7 @@ func (a *App) restaurarOcorrencia(ctx context.Context, o banco.Ocorrencia) (n ba
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	defer func() {
-		a.Registrar(ctx, "restaurar_ocorrencia", o.ContaNome+" "+o.Competencia, fmt.Sprintf("ocorrencia:%d", n.ID), diferencas(banco.Ocorrencia{}, o), fmt.Sprintf("restaurada (era ocorrencia:%d)", o.ID), err)
+		a.RegistrarVersao(ctx, "restaurar_ocorrencia", o.ContaNome+" "+o.Competencia, fmt.Sprintf("ocorrencia:%d", n.ID), diferencas(banco.Ocorrencia{}, o), "restaurada", n, err)
 	}()
 	if _, err = a.Banco.ObterConta(o.ContaID); err != nil {
 		return n, fmt.Errorf("a conta %q não existe mais", o.ContaNome)
@@ -414,7 +295,12 @@ func (a *App) restaurarOcorrencia(ctx context.Context, o banco.Ocorrencia) (n ba
 	} else if existe {
 		return n, fmt.Errorf("%s já tem lançamento em %s", o.ContaNome, o.Competencia)
 	}
-	o.ID = 0
+	// Volta com o mesmo id (ids nunca são reaproveitados), para o histórico continuar ligado.
+	if livre, err := a.Banco.IDLivre(o.ID); err != nil {
+		return n, err
+	} else if !livre {
+		o.ID = 0
+	}
 	id, err := a.Banco.SalvarOcorrencia(o)
 	if err != nil {
 		return n, err
