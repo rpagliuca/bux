@@ -32,6 +32,7 @@ func Novo(a *app.App, frontend http.Handler) http.Handler {
 	mux.HandleFunc("GET /api/contas-hledger", s.contasHledger)
 	mux.HandleFunc("GET /api/extratos/regras", s.regras)
 	mux.HandleFunc("GET /api/meses", s.meses)
+	mux.HandleFunc("GET /api/eu", s.eu)
 	mux.HandleFunc("POST /api/extratos", s.importarExtrato)
 	mux.HandleFunc("POST /api/meses/{competencia}", s.gerarMes)
 	mux.HandleFunc("GET /api/historico", s.historico)
@@ -433,4 +434,9 @@ func (s *servidor) meses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	responder(w, http.StatusOK, l)
+}
+
+// eu diz quem está usando: o e-mail do login, ou vazio no endereço sem login.
+func (s *servidor) eu(w http.ResponseWriter, r *http.Request) {
+	responder(w, http.StatusOK, map[string]string{"email": r.Header.Get("X-Bux-Email")})
 }

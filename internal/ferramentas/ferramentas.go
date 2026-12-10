@@ -18,6 +18,7 @@ import (
 const instrucoes = `bux: finanças pessoais sobre o hledger. A agenda (contas recorrentes e a ocorrência de cada mês, com status) fica no banco do bux; as transações ficam no hledger. Valores em centavos nas ferramentas da agenda.
 Status: a_pagar, pago, sem_consumo, pago_por_terceiro, cancelado, previsao, desconhecido, em_cancelamento (pediu para cancelar; pode vir residual), em_contratacao (cobrança pode começar).
 Rotina: a agenda do mês atual e do próximo é criada sozinha; ao pagar, marcar_pago com o valor real e a data (gera a transação no hledger com a tag bux:<id>). "O que vence esta semana?": agenda com status a_pagar e o mês atual. Relatórios: relatorio_hledger (bal, is, bs, cf, reg...), só leitura.
+Lançar conta nova ou avulsa num mês: lancar_conta; contas recorrentes: criar_conta, alterar_conta; apagar um lançamento: apagar_ocorrencia. Toda alteração (de qualquer origem) fica no historico, e alterar_ocorrencia pode ser desfeita com desfazer. Extratos: importar_extrato (simular primeiro); conciliacao pareia agenda e extrato.
 Ao alterar algo, diga o que ficou gravado (conta, mês, status, valor).`
 
 // Ferramentas guarda o app.

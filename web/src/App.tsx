@@ -1,5 +1,6 @@
 import { Assinatura } from "./Logotipo"
 import { useEffect, useState } from "react"
+import { api } from "./api"
 import Agenda from "./Agenda"
 import Conciliacao from "./Conciliacao"
 import Contas from "./Contas"
@@ -28,6 +29,8 @@ function abaDaUrl(): Aba {
 
 export default function App() {
   const [aba, setAba] = useState<Aba>(abaDaUrl)
+  const [email, setEmail] = useState("")
+  useEffect(() => { api.eu().then((e) => setEmail(e.email)).catch(() => {}) }, [])
   useEffect(() => {
     const f = () => setAba(abaDaUrl())
     addEventListener("hashchange", f)
@@ -45,6 +48,9 @@ export default function App() {
             </a>
           ))}
         </nav>
+        {email && (
+          <span className="ml-auto text-xs text-zinc-500">{email} · <a className="underline" href="/login/sair">sair</a></span>
+        )}
       </header>
       {aba === "agenda" && <Agenda />}
       {aba === "grade" && <Grade />}

@@ -20,6 +20,23 @@ export default function Agenda() {
   const [loteData, setLoteData] = useState(hoje())
   const [ocupado, setOcupado] = useState(false)
   useEffect(() => setSel(new Set()), [mes])
+  // Pendências de meses anteriores ao atual (a pagar esquecido).
+  const [antigas, setAntigas] = useState<Ocorrencia[]>([])
+  const carregarAntigas = useCallback(() => {
+    api.ocorrencias({ status: "a_pagar", ate: somarMes(mesAtual(), -1) }).then(setAntigas).catch(() => {})
+  }, [])
+  useEffect(carregarAntigas, [carregarAntigas, lista])
+  // ← e → trocam de mês (fora de campos de texto).
+  useEffect(() => {
+    const f = (e: KeyboardEvent) => {
+      const t = (e.target as HTMLElement).tagName
+      if (["INPUT", "SELECT", "TEXTAREA"].includes(t) || e.altKey || e.ctrlKey || e.metaKey) return
+      if (e.key === "ArrowLeft") setMes((m) => somarMes(m, -1))
+      if (e.key === "ArrowRight") setMes((m) => somarMes(m, 1))
+    }
+    addEventListener("keydown", f)
+    return () => removeEventListener("keydown", f)
+  }, [])
 
   const carregar = useCallback(() => {
     api.ocorrencias({ de: mes, ate: mes }).then(setLista).catch((e) => setErro(String(e)))
@@ -38,6 +55,8 @@ export default function Agenda() {
   const soma = (f: (o: Ocorrencia) => boolean) => lista.filter(f).reduce((s, o) => s + (o.valor_centavos ?? 0), 0)
   const aPagar = lista.filter((o) => o.status === "a_pagar")
   const atrasadas = aPagar.filter((o) => (prazo(o) ?? "9") < hoje())
+  const em7 = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10)
+  const proximas = aPagar.filter((o) => { const p = prazo(o); return p != null && p >= hoje() && p <= em7 })
 
   async function alterar(o: Ocorrencia, alt: Record<string, unknown>) {
     setErro("")
@@ -74,7 +93,7 @@ export default function Agenda() {
           className="rounded-md border border-zinc-300 bg-white px-2 py-1 dark:border-zinc-700 dark:bg-zinc-900" />
         <button className="btn" onClick={() => setMes(somarMes(mes, 1))}>→</button>
         <button className="btn" onClick={() => setMes(mesAtual())}>Hoje</button>
-        <span className="text-xs text-zinc-500" title="De hora em hora o bux cria, para cada conta ativa, a ocorrência do mês atual e do próximo, com o último valor como estimativa.">a agenda do mês atual e do próximo é criada sozinha</span>
+        <span className="text-xs text-zinc-500" title="De hora em hora o bux cria, para cada conta ativa, a ocorrência do mês atual e do próximo, com o último valor como estimativa.">agenda do mês atual e do próximo criada sozinha · ← → trocam de mês</span>
         <button className="btn" onClick={() => setLancando(true)}>+ Lançar conta</button>
         <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="buscar…" className="campo !w-40" />
         <select value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)} className="campo !w-40">
@@ -86,12 +105,22 @@ export default function Agenda() {
         </label>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         <Cartao titulo="A pagar" valor={centavos(soma((o) => o.status === "a_pagar"))} detalhe={`${aPagar.length} contas`} />
         <Cartao titulo="Atrasadas" valor={String(atrasadas.length)} detalhe={centavos(atrasadas.reduce((s, o) => s + (o.valor_centavos ?? 0), 0))} alerta={atrasadas.length > 0} />
+        <Cartao titulo="Vencem em 7 dias" valor={String(proximas.length)} detalhe={centavos(proximas.reduce((s, o) => s + (o.valor_centavos ?? 0), 0))} />
         <Cartao titulo="Pago" valor={centavos(soma((o) => o.status === "pago"))} detalhe={`${lista.filter((o) => o.status === "pago").length} contas`} />
         <Cartao titulo="Pago por terceiros" valor={centavos(soma((o) => o.status === "pago_por_terceiro"))} detalhe={`${lista.filter((o) => o.status === "pago_por_terceiro").length} contas`} />
       </div>
+
+      {antigas.length > 0 && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm dark:border-amber-800 dark:bg-amber-950/40">
+          <b>{antigas.length} conta(s) a pagar em meses anteriores</b> ({centavos(antigas.reduce((t, o) => t + (o.valor_centavos ?? 0), 0))}), esquecidas ou que deveriam ter outro status:{" "}
+          {antigas.map((o, i) => (
+            <span key={o.id}>{i > 0 && ", "}<button className="underline" onClick={() => setMes(o.competencia)}>{o.conta} ({nomeMes(o.competencia)})</button></span>
+          ))}
+        </div>
+      )}
 
       {sel.size > 0 && (
         <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border border-zinc-300 bg-zinc-50 p-2 text-sm dark:border-zinc-700 dark:bg-zinc-900">
