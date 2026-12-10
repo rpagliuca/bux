@@ -1,0 +1,274 @@
+// Package banco guarda a agenda de contas a pagar: cada conta recorrente e as
+// suas ocorrências mensais, com status. As transações em si ficam no hledger;
+// a ocorrência aponta para a transação pela tag bux:<id>.
+package banco
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+// Status de uma ocorrência mensal.
+const (
+	StatusAPagar          = "a_pagar"           // ainda não paga
+	StatusPago            = "pago"              // paga por mim (gera transação no hledger)
+	StatusSemConsumo      = "sem_consumo"       // nada a pagar no mês
+	StatusPagoPorTerceiro = "pago_por_terceiro" // outra pessoa pagou (não gera transação)
+	StatusCancelado       = "cancelado"         // serviço não existe neste mês
+	StatusPrevisao        = "previsao"          // linha de previsão ou estimativa
+	StatusDesconhecido    = "desconhecido"      // situação que precisa de revisão
+)
+
+// StatusValidos lista os status aceitos.
+var StatusValidos = []string{StatusAPagar, StatusPago, StatusSemConsumo, StatusPagoPorTerceiro, StatusCancelado, StatusPrevisao, StatusDesconhecido}
+
+const esquema = `
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS contas (
+	id             INTEGER PRIMARY KEY,
+	nome           TEXT NOT NULL UNIQUE,
+	conta_hledger  TEXT NOT NULL DEFAULT '',
+	dia_vencimento INTEGER,
+	dia_alvo       INTEGER,
+	ativa          INTEGER NOT NULL DEFAULT 1,
+	ordem          INTEGER NOT NULL DEFAULT 0,
+	observacoes    TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS ocorrencias (
+	id                 INTEGER PRIMARY KEY,
+	conta_id           INTEGER NOT NULL REFERENCES contas(id),
+	competencia        TEXT NOT NULL CHECK (competencia GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]'),
+	vencimento         TEXT,
+	data_alvo          TEXT,
+	valor_centavos     INTEGER,
+	status             TEXT NOT NULL CHECK (status IN ('a_pagar','pago','sem_consumo','pago_por_terceiro','cancelado','previsao','desconhecido')),
+	pagador            TEXT NOT NULL DEFAULT '',
+	contrapartida      TEXT NOT NULL DEFAULT '',
+	situacao_original  TEXT NOT NULL DEFAULT '',
+	pago_em            TEXT,
+	origem             TEXT NOT NULL DEFAULT '',
+	UNIQUE (conta_id, competencia)
+);
+CREATE INDEX IF NOT EXISTS ocorrencias_competencia ON ocorrencias(competencia);
+`
+
+// Banco é a conexão com o SQLite do bux.
+type Banco struct{ db *sql.DB }
+
+// Abrir abre (e cria, se preciso) o banco no caminho dado.
+func Abrir(caminho string) (*Banco, error) {
+	db, err := sql.Open("sqlite", "file:"+caminho+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(esquema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("criando esquema: %w", err)
+	}
+	return &Banco{db: db}, nil
+}
+
+// Fechar fecha a conexão.
+func (b *Banco) Fechar() error { return b.db.Close() }
+
+// Conta é uma conta recorrente (boleto, fatura, mensalidade).
+type Conta struct {
+	ID            int64
+	Nome          string
+	ContaHledger  string
+	DiaVencimento *int
+	DiaAlvo       *int
+	Ativa         bool
+	Ordem         int
+	Observacoes   string
+}
+
+// Ocorrencia é a conta num mês (competência AAAA-MM).
+type Ocorrencia struct {
+	ID               int64
+	ContaID          int64
+	ContaNome        string
+	ContaHledger     string
+	Competencia      string
+	Vencimento       *time.Time
+	DataAlvo         *time.Time
+	ValorCentavos    *int64
+	Status           string
+	Pagador          string
+	Contrapartida    string
+	SituacaoOriginal string
+	PagoEm           *time.Time
+	Origem           string
+}
+
+// SalvarConta cria a conta ou atualiza a de mesmo nome e devolve o id.
+func (b *Banco) SalvarConta(c Conta) (int64, error) {
+	var id int64
+	err := b.db.QueryRow(`
+		INSERT INTO contas (nome, conta_hledger, dia_vencimento, dia_alvo, ativa, ordem, observacoes)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(nome) DO UPDATE SET conta_hledger=excluded.conta_hledger,
+			dia_vencimento=excluded.dia_vencimento, dia_alvo=excluded.dia_alvo,
+			ativa=excluded.ativa, ordem=excluded.ordem, observacoes=excluded.observacoes
+		RETURNING id`,
+		c.Nome, c.ContaHledger, c.DiaVencimento, c.DiaAlvo, c.Ativa, c.Ordem, c.Observacoes).Scan(&id)
+	return id, err
+}
+
+const dataISO = "2006-01-02"
+
+func dataOuNulo(t *time.Time) any {
+	if t == nil {
+		return nil
+	}
+	return t.Format(dataISO)
+}
+
+// SalvarOcorrencia cria ou substitui a ocorrência da conta na competência.
+func (b *Banco) SalvarOcorrencia(o Ocorrencia) (int64, error) {
+	if !statusValido(o.Status) {
+		return 0, fmt.Errorf("status inválido: %q", o.Status)
+	}
+	var id int64
+	err := b.db.QueryRow(`
+		INSERT INTO ocorrencias (conta_id, competencia, vencimento, data_alvo, valor_centavos, status,
+			pagador, contrapartida, situacao_original, pago_em, origem)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(conta_id, competencia) DO UPDATE SET vencimento=excluded.vencimento,
+			data_alvo=excluded.data_alvo, valor_centavos=excluded.valor_centavos, status=excluded.status,
+			pagador=excluded.pagador, contrapartida=excluded.contrapartida,
+			situacao_original=excluded.situacao_original, pago_em=excluded.pago_em, origem=excluded.origem
+		RETURNING id`,
+		o.ContaID, o.Competencia, dataOuNulo(o.Vencimento), dataOuNulo(o.DataAlvo), o.ValorCentavos,
+		o.Status, o.Pagador, o.Contrapartida, o.SituacaoOriginal, dataOuNulo(o.PagoEm), o.Origem).Scan(&id)
+	return id, err
+}
+
+func statusValido(s string) bool {
+	for _, v := range StatusValidos {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+// Filtro restringe a listagem de ocorrências. Campos vazios não filtram.
+type Filtro struct {
+	De, Ate string // competências AAAA-MM, inclusivas
+	Status  []string
+	Conta   string // trecho do nome
+}
+
+// Ocorrencias lista ocorrências em ordem de competência e de conta.
+func (b *Banco) Ocorrencias(f Filtro) ([]Ocorrencia, error) {
+	q := `SELECT o.id, o.conta_id, c.nome, c.conta_hledger, o.competencia, o.vencimento, o.data_alvo,
+			o.valor_centavos, o.status, o.pagador, o.contrapartida, o.situacao_original, o.pago_em, o.origem
+		FROM ocorrencias o JOIN contas c ON c.id = o.conta_id WHERE 1=1`
+	var args []any
+	if f.De != "" {
+		q += " AND o.competencia >= ?"
+		args = append(args, f.De)
+	}
+	if f.Ate != "" {
+		q += " AND o.competencia <= ?"
+		args = append(args, f.Ate)
+	}
+	if f.Conta != "" {
+		q += " AND c.nome LIKE ?"
+		args = append(args, "%"+f.Conta+"%")
+	}
+	if len(f.Status) > 0 {
+		q += " AND o.status IN (?" + repetir(",?", len(f.Status)-1) + ")"
+		for _, s := range f.Status {
+			args = append(args, s)
+		}
+	}
+	q += " ORDER BY o.competencia, c.ordem, c.nome"
+	rows, err := b.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Ocorrencia
+	for rows.Next() {
+		var o Ocorrencia
+		var venc, alvo, pago sql.NullString
+		var valor sql.NullInt64
+		if err := rows.Scan(&o.ID, &o.ContaID, &o.ContaNome, &o.ContaHledger, &o.Competencia, &venc, &alvo,
+			&valor, &o.Status, &o.Pagador, &o.Contrapartida, &o.SituacaoOriginal, &pago, &o.Origem); err != nil {
+			return nil, err
+		}
+		o.Vencimento, o.DataAlvo, o.PagoEm = lerData(venc), lerData(alvo), lerData(pago)
+		if valor.Valid {
+			v := valor.Int64
+			o.ValorCentavos = &v
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
+// Contas lista as contas em ordem.
+func (b *Banco) Contas() ([]Conta, error) {
+	rows, err := b.db.Query(`SELECT id, nome, conta_hledger, dia_vencimento, dia_alvo, ativa, ordem, observacoes
+		FROM contas ORDER BY ordem, nome`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Conta
+	for rows.Next() {
+		var c Conta
+		var venc, alvo sql.NullInt64
+		if err := rows.Scan(&c.ID, &c.Nome, &c.ContaHledger, &venc, &alvo, &c.Ativa, &c.Ordem, &c.Observacoes); err != nil {
+			return nil, err
+		}
+		if venc.Valid {
+			v := int(venc.Int64)
+			c.DiaVencimento = &v
+		}
+		if alvo.Valid {
+			v := int(alvo.Int64)
+			c.DiaAlvo = &v
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// ApagarOrigem remove as ocorrências de uma origem (para reimportar do zero).
+func (b *Banco) ApagarOrigem(origem string) (int64, error) {
+	if origem == "" {
+		return 0, errors.New("origem vazia")
+	}
+	r, err := b.db.Exec(`DELETE FROM ocorrencias WHERE origem = ?`, origem)
+	if err != nil {
+		return 0, err
+	}
+	return r.RowsAffected()
+}
+
+func lerData(s sql.NullString) *time.Time {
+	if !s.Valid {
+		return nil
+	}
+	t, err := time.Parse(dataISO, s.String)
+	if err != nil {
+		return nil
+	}
+	return &t
+}
+
+func repetir(s string, n int) string {
+	out := ""
+	for i := 0; i < n; i++ {
+		out += s
+	}
+	return out
+}
