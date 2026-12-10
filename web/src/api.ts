@@ -119,6 +119,7 @@ export const STATUS: Record<string, { rotulo: string; cor: string }> = {
   desconhecido: { rotulo: "Desconhecido", cor: "bg-rose-100 text-rose-900 dark:bg-rose-900/40 dark:text-rose-200" },
   em_cancelamento: { rotulo: "Em cancelamento", cor: "bg-orange-100 text-orange-900 dark:bg-orange-900/40 dark:text-orange-200" },
   em_contratacao: { rotulo: "Em contratação", cor: "bg-teal-100 text-teal-900 dark:bg-teal-900/40 dark:text-teal-200" },
+  fora_do_controle: { rotulo: "Fora do controle", cor: "bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400" },
 }
 
 /** Data local AAAA-MM-DD (toISOString daria o dia seguinte depois das 21h no Brasil). */

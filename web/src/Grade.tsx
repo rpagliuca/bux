@@ -7,7 +7,7 @@ const FUNDO: Record<string, string> = {
   a_pagar: "bg-amber-100 dark:bg-amber-900/40", pago: "bg-emerald-50 dark:bg-emerald-900/30",
   pago_por_terceiro: "bg-sky-50 dark:bg-sky-900/30", previsao: "bg-violet-50 dark:bg-violet-900/30",
   desconhecido: "bg-rose-100 dark:bg-rose-900/40", em_cancelamento: "bg-orange-100 dark:bg-orange-900/40",
-  em_contratacao: "bg-teal-50 dark:bg-teal-900/30", sem_consumo: "text-zinc-400", cancelado: "text-zinc-300 line-through dark:text-zinc-600",
+  em_contratacao: "bg-teal-50 dark:bg-teal-900/30", sem_consumo: "text-zinc-400", cancelado: "text-zinc-300 line-through dark:text-zinc-600", fora_do_controle: "text-zinc-300 dark:text-zinc-600",
 }
 
 /** Grade conta × mês, como a planilha de onde o bux veio. Clique numa célula para editar. */
@@ -40,7 +40,7 @@ export default function Grade() {
     const b = busca.trim().toLowerCase()
     return [...por.entries()]
       .filter(([conta, m]) => (!b || conta.toLowerCase().includes(b)) && (!soComAPagar || [...m.values()].some((o) => o.status === "a_pagar")))
-      .filter(([, m]) => [...m.values()].some((o) => o.status !== "cancelado"))
+      .filter(([, m]) => [...m.values()].some((o) => !["cancelado", "fora_do_controle"].includes(o.status)))
       .sort((a, b) => {
         // Como a planilha: pela data alvo, depois vencimento, depois a ordem interna da conta.
         const ca = contas.get([...a[1].values()][0].conta_id), cb = contas.get([...b[1].values()][0].conta_id)
@@ -63,7 +63,7 @@ export default function Grade() {
     URL.revokeObjectURL(url)
   }
 
-  const total = (c: string) => lista.filter((o) => o.competencia === c && !["pago_por_terceiro", "cancelado", "sem_consumo"].includes(o.status))
+  const total = (c: string) => lista.filter((o) => o.competencia === c && !["pago_por_terceiro", "cancelado", "sem_consumo", "fora_do_controle"].includes(o.status))
     .reduce((s, o) => s + (o.valor_centavos ?? 0), 0)
 
   return (
@@ -111,7 +111,7 @@ export default function Grade() {
                   )
                 })}
                 {(() => {
-                  const vals = [...m.values()].filter((o) => o.valor_centavos != null && !["pago_por_terceiro", "cancelado", "sem_consumo"].includes(o.status)).map((o) => o.valor_centavos!)
+                  const vals = [...m.values()].filter((o) => o.valor_centavos != null && !["pago_por_terceiro", "cancelado", "sem_consumo", "fora_do_controle"].includes(o.status)).map((o) => o.valor_centavos!)
                   const soma = vals.reduce((t, v) => t + v, 0)
                   return <>
                     <td className="num whitespace-nowrap px-2 py-1 text-right text-zinc-500">{vals.length ? centavos(Math.round(soma / vals.length)).replace("R$", "").trim() : ""}</td>

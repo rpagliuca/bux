@@ -25,10 +25,11 @@ const (
 	StatusDesconhecido    = "desconhecido"      // situação que precisa de revisão
 	StatusEmCancelamento  = "em_cancelamento"   // cancelamento pedido; pode vir um residual
 	StatusEmContratacao   = "em_contratacao"    // contratado; a cobrança pode começar neste mês
+	StatusForaDoControle  = "fora_do_controle"  // neste mês a conta é de outra pessoa e não entra no controle
 )
 
 // StatusValidos lista os status aceitos.
-var StatusValidos = []string{StatusAPagar, StatusPago, StatusSemConsumo, StatusPagoPorTerceiro, StatusCancelado, StatusPrevisao, StatusDesconhecido, StatusEmCancelamento, StatusEmContratacao}
+var StatusValidos = []string{StatusAPagar, StatusPago, StatusSemConsumo, StatusPagoPorTerceiro, StatusCancelado, StatusPrevisao, StatusDesconhecido, StatusEmCancelamento, StatusEmContratacao, StatusForaDoControle}
 
 const esquema = `
 PRAGMA foreign_keys = ON;
@@ -580,7 +581,7 @@ type Mes struct {
 func (b *Banco) Meses(de, ate string) ([]Mes, error) {
 	rows, err := b.db.Query(`
 		SELECT competencia, count(*),
-			sum(CASE WHEN status NOT IN ('pago_por_terceiro','cancelado','sem_consumo') THEN ifnull(valor_centavos,0) ELSE 0 END),
+			sum(CASE WHEN status NOT IN ('pago_por_terceiro','cancelado','sem_consumo','fora_do_controle') THEN ifnull(valor_centavos,0) ELSE 0 END),
 			sum(CASE WHEN status = 'pago' THEN ifnull(valor_centavos,0) ELSE 0 END),
 			sum(CASE WHEN status = 'a_pagar' THEN ifnull(valor_centavos,0) ELSE 0 END),
 			sum(CASE WHEN status = 'pago_por_terceiro' THEN ifnull(valor_centavos,0) ELSE 0 END),
