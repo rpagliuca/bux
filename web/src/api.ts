@@ -24,6 +24,7 @@ export type Conta = {
   dia_alvo: number | null
   ativa: boolean
   tags: string
+  observacoes: string
 }
 
 export type Series = { periodos: string[]; series: { conta: string; valores: number[]; total: number }[] | null }
@@ -51,6 +52,12 @@ export const api = {
     req(`/api/contas/${id}`, { method: "PATCH", body: JSON.stringify({ ativa }) }),
   relatorio: (comando: string, args: string) => req<{ saida: string }>(`/api/relatorio?${qs({ comando, args })}`),
   series: (args: string) => req<Series>(`/api/series?${qs({ args })}`),
+  criarOcorrencia: (n: Record<string, unknown>) => req<Ocorrencia>("/api/ocorrencias", { method: "POST", body: JSON.stringify(n) }),
+  apagarOcorrencia: (id: number) => req(`/api/ocorrencias/${id}`, { method: "DELETE" }),
+  criarConta: (c: Record<string, unknown>) => req<Conta>("/api/contas", { method: "POST", body: JSON.stringify(c) }),
+  alterarConta: (id: number, c: Record<string, unknown>) => req<Conta>(`/api/contas/${id}`, { method: "PATCH", body: JSON.stringify(c) }),
+  desfazer: (evento: number) => req<Ocorrencia>(`/api/historico/${evento}/desfazer`, { method: "POST" }),
+  contasHledger: () => req<string[]>("/api/contas-hledger"),
   historico: (p: Record<string, string>) => req<Evento[]>(`/api/historico?${qs(p)}`),
 }
 
@@ -92,3 +99,6 @@ export function somarMes(c: string, n: number) {
 }
 const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
 export const nomeMes = (c: string) => `${MESES[Number(c.slice(5, 7)) - 1]}/${c.slice(0, 4)}`
+
+/** Centavos em "1234,56" para um campo de texto. */
+export const paraCampo = (c: number | null | undefined) => (c == null ? "" : (c / 100).toFixed(2).replace(".", ","))

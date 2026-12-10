@@ -56,6 +56,20 @@ type Alteracao struct {
 	Pagador       *string `json:"pagador,omitempty"`
 	Contrapartida *string `json:"contrapartida,omitempty"`
 	Observacao    *string `json:"observacao,omitempty"`
+	Vencimento    *string `json:"vencimento,omitempty"` // AAAA-MM-DD; "" limpa
+	DataAlvo      *string `json:"data_alvo,omitempty"`  // AAAA-MM-DD; "" limpa
+}
+
+// lerData converte "AAAA-MM-DD" (ou "" para limpar) numa data.
+func lerData(campo, v string) (*time.Time, error) {
+	if v == "" {
+		return nil, nil
+	}
+	t, err := time.Parse("2006-01-02", v)
+	if err != nil {
+		return nil, fmt.Errorf("%s: use AAAA-MM-DD", campo)
+	}
+	return &t, nil
 }
 
 // ContrapartidaPadrao é de onde sai o pagamento quando ninguém disse.
@@ -84,15 +98,17 @@ func (a *App) AlterarOcorrencia(ctx context.Context, id int64, alt Alteracao) (o
 	if alt.ValorCentavos != nil {
 		o.ValorCentavos = alt.ValorCentavos
 	}
-	if alt.PagoEm != nil {
-		if *alt.PagoEm == "" {
-			o.PagoEm = nil
-		} else {
-			t, err := time.Parse("2006-01-02", *alt.PagoEm)
+	for _, d := range []struct {
+		campo string
+		v     *string
+		dst   **time.Time
+	}{{"pago_em", alt.PagoEm, &o.PagoEm}, {"vencimento", alt.Vencimento, &o.Vencimento}, {"data_alvo", alt.DataAlvo, &o.DataAlvo}} {
+		if d.v != nil {
+			t, err := lerData(d.campo, *d.v)
 			if err != nil {
-				return o, fmt.Errorf("pago_em: use AAAA-MM-DD")
+				return o, err
 			}
-			o.PagoEm = &t
+			*d.dst = t
 		}
 	}
 	if alt.Pagador != nil {

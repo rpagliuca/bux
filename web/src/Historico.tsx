@@ -9,10 +9,15 @@ const OPERACOES: Record<string, string> = {
   importar_extrato: "Importou extrato",
   simular_extrato: "Simulou extrato",
   importar_planilha: "Importou planilha",
+  criar_ocorrencia: "Lançou conta no mês",
+  apagar_ocorrencia: "Apagou conta do mês",
+  criar_conta: "Criou conta",
+  alterar_conta: "Alterou conta",
 }
 const CAMPOS: Record<string, string> = {
   status: "status", valor_centavos: "valor", pago_em: "pago em", pagador: "quem paga",
-  contrapartida: "contrapartida", observacao: "obs.", ativa: "ativa",
+  contrapartida: "contrapartida", observacao: "obs.", ativa: "ativa", vencimento: "vencimento", data_alvo: "data alvo",
+  nome: "nome", conta_hledger: "hledger", dia_vencimento: "dia vcto", dia_alvo: "dia alvo", tags: "tags", observacoes: "obs.",
 }
 
 function valor(campo: string, v: unknown): string {
@@ -35,6 +40,14 @@ export default function Historico() {
       .catch((e) => setErro(String(e)))
   }, [])
   useEffect(() => carregar(), [carregar])
+
+  async function desfazer(e: Evento) {
+    if (!confirm(`Desfazer a alteração em ${e.alvo}?`)) return
+    try {
+      await api.desfazer(e.id)
+      carregar()
+    } catch (x) { setErro(String(x)) }
+  }
 
   return (
     <div className="space-y-3">
@@ -64,6 +77,9 @@ export default function Historico() {
                     {e.operacao !== "alterar_ocorrencia" && e.detalhe && <div className="whitespace-pre-wrap text-xs text-zinc-500">{e.detalhe}</div>}
                     {e.operacao === "alterar_ocorrencia" && !e.erro && Object.keys(m).length === 0 && <div className="text-xs text-zinc-500">nada mudou</div>}
                     {e.erro && <div className="text-xs text-rose-700 dark:text-rose-300">falhou: {e.erro}</div>}
+                    {e.operacao === "alterar_ocorrencia" && !e.erro && e.ref && Object.keys(m).length > 0 && (
+                      <button className="btn mt-1 !text-xs" onClick={() => desfazer(e)}>Desfazer</button>
+                    )}
                   </td>
                 </tr>
               )

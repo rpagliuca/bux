@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { api, centavos, lerValor, mesAtual, nomeMes, somarMes, STATUS, type Ocorrencia } from "./api"
+import { EditarOcorrencia, LancarConta } from "./Edicao"
 
 const hoje = () => new Date().toISOString().slice(0, 10)
 const prazo = (o: Ocorrencia) => o.data_alvo ?? o.vencimento
@@ -10,6 +11,10 @@ export default function Agenda() {
   const [lista, setLista] = useState<Ocorrencia[]>([])
   const [erro, setErro] = useState("")
   const [mostrarInativas, setMostrarInativas] = useState(false)
+  const [busca, setBusca] = useState("")
+  const [filtroStatus, setFiltroStatus] = useState("")
+  const [editando, setEditando] = useState<Ocorrencia | null>(null)
+  const [lancando, setLancando] = useState(false)
 
   const carregar = useCallback(() => {
     api.ocorrencias({ de: mes, ate: mes }).then(setLista).catch((e) => setErro(String(e)))
@@ -17,10 +22,13 @@ export default function Agenda() {
   useEffect(carregar, [carregar])
 
   const visiveis = useMemo(() => {
-    const l = mostrarInativas ? lista : lista.filter((o) => o.status !== "cancelado")
+    const b = busca.trim().toLowerCase()
+    const l = lista.filter((o) => (mostrarInativas || filtroStatus === "cancelado" || o.status !== "cancelado")
+      && (!filtroStatus || o.status === filtroStatus)
+      && (!b || `${o.conta} ${o.conta_hledger} ${o.observacao} ${o.pagador}`.toLowerCase().includes(b)))
     // Ordem fixa por data e nome: mudar o status não move a linha.
     return [...l].sort((a, b) => (prazo(a) ?? "9").localeCompare(prazo(b) ?? "9") || (a.vencimento ?? "9").localeCompare(b.vencimento ?? "9") || a.conta.localeCompare(b.conta) || a.id - b.id)
-  }, [lista, mostrarInativas])
+  }, [lista, mostrarInativas, busca, filtroStatus])
 
   const soma = (f: (o: Ocorrencia) => boolean) => lista.filter(f).reduce((s, o) => s + (o.valor_centavos ?? 0), 0)
   const aPagar = lista.filter((o) => o.status === "a_pagar")
@@ -45,6 +53,12 @@ export default function Agenda() {
         <button className="btn" onClick={() => setMes(somarMes(mes, 1))}>→</button>
         <button className="btn" onClick={() => setMes(mesAtual())}>Hoje</button>
         <span className="text-xs text-zinc-500" title="De hora em hora o bux cria, para cada conta ativa, a ocorrência do mês atual e do próximo, com o último valor como estimativa.">a agenda do mês atual e do próximo é criada sozinha</span>
+        <button className="btn" onClick={() => setLancando(true)}>+ Lançar conta</button>
+        <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="buscar…" className="campo !w-40" />
+        <select value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)} className="campo !w-40">
+          <option value="">todos os status</option>
+          {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.rotulo} ({lista.filter((o) => o.status === k).length})</option>)}
+        </select>
         <label className="ml-auto flex items-center gap-2 text-sm">
           <input type="checkbox" checked={mostrarInativas} onChange={(e) => setMostrarInativas(e.target.checked)} /> mostrar canceladas
         </label>
@@ -68,13 +82,18 @@ export default function Agenda() {
             </tr>
           </thead>
           <tbody>
-            {visiveis.map((o) => <Linha key={o.id} o={o} atrasada={o.status === "a_pagar" && (prazo(o) ?? "9") < hoje()} alterar={alterar} />)}
+            {visiveis.map((o) => <Linha key={o.id} o={o} atrasada={o.status === "a_pagar" && (prazo(o) ?? "9") < hoje()} alterar={alterar} editar={() => setEditando(o)} />)}
             {visiveis.length === 0 && (
               <tr><td colSpan={8} className="px-3 py-6 text-center text-zinc-500">Sem ocorrências em {nomeMes(mes)}.</td></tr>
             )}
           </tbody>
         </table>
       </div>
+      <p className="text-xs text-zinc-500">Clique no nome da conta para editar valor, datas, contrapartida e observação, ou apagar. {visiveis.length} de {lista.length} linhas.</p>
+      {editando && <EditarOcorrencia o={editando} fechar={() => setEditando(null)}
+        salvo={(n) => setLista((l) => (n ? l.map((x) => (x.id === editando.id ? n : x)) : l.filter((x) => x.id !== editando.id)))} />}
+      {lancando && <LancarConta mes={mes} existentes={new Set(lista.map((o) => o.conta_id))} fechar={() => setLancando(false)}
+        criado={(n) => setLista((l) => [...l, n])} />}
     </div>
   )
 }
@@ -89,7 +108,7 @@ function Cartao({ titulo, valor, detalhe, alerta }: { titulo: string; valor: str
   )
 }
 
-function Linha({ o, atrasada, alterar }: { o: Ocorrencia; atrasada: boolean; alterar: (o: Ocorrencia, alt: Record<string, unknown>) => void }) {
+function Linha({ o, atrasada, alterar, editar }: { o: Ocorrencia; atrasada: boolean; alterar: (o: Ocorrencia, alt: Record<string, unknown>) => void; editar: () => void }) {
   const [pagando, setPagando] = useState(false)
   const [valor, setValor] = useState("")
   const [data, setData] = useState(hoje())
@@ -112,7 +131,7 @@ function Linha({ o, atrasada, alterar }: { o: Ocorrencia; atrasada: boolean; alt
       <td className="num px-3 py-1.5">{diaMes(o.data_alvo)}</td>
       <td className="num px-3 py-1.5 text-zinc-500">{diaMes(o.vencimento)}</td>
       <td className="px-3 py-1.5">
-        <div>{o.conta}</div>
+        <button className="text-left underline decoration-zinc-300 underline-offset-2 hover:decoration-zinc-600" onClick={editar}>{o.conta}</button>
         <div className="text-xs text-zinc-500">{o.conta_hledger}</div>
       </td>
       <td className="num px-3 py-1.5 text-right">{centavos(o.valor_centavos)}</td>
@@ -147,7 +166,7 @@ function Linha({ o, atrasada, alterar }: { o: Ocorrencia; atrasada: boolean; alt
         )}
       </td>
       <td className="max-w-56 px-3 py-1.5 text-xs text-zinc-500">
-        <input defaultValue={o.observacao} onBlur={(e) => e.target.value !== o.observacao && alterar(o, { observacao: e.target.value })}
+        <input key={o.observacao} defaultValue={o.observacao} title={o.observacao} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} onBlur={(e) => e.target.value !== o.observacao && alterar(o, { observacao: e.target.value })}
           className="w-full bg-transparent" placeholder="—" />
       </td>
     </tr>

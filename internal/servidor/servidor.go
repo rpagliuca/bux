@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,11 @@ func Novo(a *app.App, frontend http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/ocorrencias", s.ocorrencias)
 	mux.HandleFunc("PATCH /api/ocorrencias/{id}", s.alterar)
+	mux.HandleFunc("POST /api/ocorrencias", s.criarOcorrencia)
+	mux.HandleFunc("DELETE /api/ocorrencias/{id}", s.apagarOcorrencia)
+	mux.HandleFunc("POST /api/contas", s.criarConta)
+	mux.HandleFunc("POST /api/historico/{id}/desfazer", s.desfazerEvento)
+	mux.HandleFunc("GET /api/contas-hledger", s.contasHledger)
 	mux.HandleFunc("POST /api/meses/{competencia}", s.gerarMes)
 	mux.HandleFunc("GET /api/historico", s.historico)
 	mux.HandleFunc("DELETE /api/meses/{competencia}/geradas", s.desfazer)
@@ -147,18 +153,9 @@ func (s *servidor) contas(w http.ResponseWriter, r *http.Request) {
 		falhar(w, err)
 		return
 	}
-	type contaJSON struct {
-		ID            int64  `json:"id"`
-		Nome          string `json:"nome"`
-		ContaHledger  string `json:"conta_hledger"`
-		DiaVencimento *int   `json:"dia_vencimento"`
-		DiaAlvo       *int   `json:"dia_alvo"`
-		Ativa         bool   `json:"ativa"`
-		Tags          string `json:"tags"`
-	}
-	out := []contaJSON{}
+	out := []ContaJSON{}
 	for _, c := range l {
-		out = append(out, contaJSON{c.ID, c.Nome, c.ContaHledger, c.DiaVencimento, c.DiaAlvo, c.Ativa, c.Tags})
+		out = append(out, ContaParaJSON(c))
 	}
 	responder(w, http.StatusOK, out)
 }
@@ -169,18 +166,17 @@ func (s *servidor) alterarConta(w http.ResponseWriter, r *http.Request) {
 		falhar(w, err)
 		return
 	}
-	var in struct {
-		Ativa *bool `json:"ativa"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Ativa == nil {
-		falhar(w, errors.New("informe ativa"))
-		return
-	}
-	if err := s.a.AtivarConta(ctx(r), id, *in.Ativa); err != nil {
+	var alt app.AlteracaoConta
+	if err := json.NewDecoder(r.Body).Decode(&alt); err != nil {
 		falhar(w, err)
 		return
 	}
-	responder(w, http.StatusOK, map[string]bool{"ativa": *in.Ativa})
+	c, err := s.a.AlterarConta(ctx(r), id, alt)
+	if err != nil {
+		falhar(w, err)
+		return
+	}
+	responder(w, http.StatusOK, ContaParaJSON(c))
 }
 
 // Dividir separa a linha de argumentos respeitando aspas simples e duplas.
@@ -276,4 +272,99 @@ func (s *servidor) historico(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	responder(w, http.StatusOK, l)
+}
+
+// ContaJSON é a conta recorrente na API.
+type ContaJSON struct {
+	ID            int64  `json:"id"`
+	Nome          string `json:"nome"`
+	ContaHledger  string `json:"conta_hledger"`
+	DiaVencimento *int   `json:"dia_vencimento"`
+	DiaAlvo       *int   `json:"dia_alvo"`
+	Ativa         bool   `json:"ativa"`
+	Tags          string `json:"tags"`
+	Observacoes   string `json:"observacoes"`
+}
+
+// ContaParaJSON converte a conta do banco.
+func ContaParaJSON(c banco.Conta) ContaJSON {
+	return ContaJSON{c.ID, c.Nome, c.ContaHledger, c.DiaVencimento, c.DiaAlvo, c.Ativa, c.Tags, c.Observacoes}
+}
+
+func (s *servidor) criarOcorrencia(w http.ResponseWriter, r *http.Request) {
+	var n app.NovaOcorrencia
+	if err := json.NewDecoder(r.Body).Decode(&n); err != nil {
+		falhar(w, err)
+		return
+	}
+	o, err := s.a.CriarOcorrencia(ctx(r), n)
+	if err != nil {
+		falhar(w, err)
+		return
+	}
+	responder(w, http.StatusCreated, ParaJSON(o))
+}
+
+func (s *servidor) apagarOcorrencia(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err == nil {
+		err = s.a.ApagarOcorrencia(ctx(r), id)
+	}
+	if err != nil {
+		falhar(w, err)
+		return
+	}
+	responder(w, http.StatusOK, map[string]bool{"apagada": true})
+}
+
+func (s *servidor) criarConta(w http.ResponseWriter, r *http.Request) {
+	var alt app.AlteracaoConta
+	if err := json.NewDecoder(r.Body).Decode(&alt); err != nil {
+		falhar(w, err)
+		return
+	}
+	c, err := s.a.CriarConta(ctx(r), alt)
+	if err != nil {
+		falhar(w, err)
+		return
+	}
+	responder(w, http.StatusCreated, ContaParaJSON(c))
+}
+
+func (s *servidor) desfazerEvento(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		falhar(w, err)
+		return
+	}
+	o, err := s.a.Desfazer(ctx(r), id)
+	if err != nil {
+		falhar(w, err)
+		return
+	}
+	responder(w, http.StatusOK, ParaJSON(o))
+}
+
+// contasHledger lista as contas do hledger e as das contas recorrentes, para sugerir ao digitar.
+func (s *servidor) contasHledger(w http.ResponseWriter, r *http.Request) {
+	vistas := map[string]bool{}
+	out := []string{}
+	if saida, err := s.a.Hledger.Rodar(r.Context(), "accounts", nil); err == nil {
+		for _, l := range strings.Split(saida, "\n") {
+			if l = strings.TrimSpace(l); l != "" && !vistas[l] {
+				vistas[l] = true
+				out = append(out, l)
+			}
+		}
+	}
+	if l, err := s.a.Banco.Contas(); err == nil {
+		for _, c := range l {
+			if c.ContaHledger != "" && !vistas[c.ContaHledger] {
+				vistas[c.ContaHledger] = true
+				out = append(out, c.ContaHledger)
+			}
+		}
+	}
+	sort.Strings(out)
+	responder(w, http.StatusOK, out)
 }

@@ -1,0 +1,70 @@
+package app
+
+import (
+	"strconv"
+	"testing"
+
+	"github.com/rpagliuca/bux/internal/banco"
+)
+
+func TestEdicao(t *testing.T) {
+	a := novo(t)
+	c, err := a.CriarConta(eu, AlteracaoConta{Nome: p("Água"), ContaHledger: p("despesas:casa:sp:água"), DiaVencimento: p(10)})
+	if err != nil || !c.Ativa || *c.DiaVencimento != 10 {
+		t.Fatalf("criar conta: %+v %v", c, err)
+	}
+	if _, err := a.CriarConta(eu, AlteracaoConta{Nome: p("Água"), ContaHledger: p("x")}); err == nil {
+		t.Error("nome repetido aceito")
+	}
+	if _, err := a.AlterarConta(eu, c.ID, AlteracaoConta{DiaVencimento: p(40)}); err == nil {
+		t.Error("dia 40 aceito")
+	}
+	c, err = a.AlterarConta(eu, c.ID, AlteracaoConta{DiaAlvo: p(5), DiaVencimento: p(0)})
+	if err != nil || c.DiaVencimento != nil || *c.DiaAlvo != 5 {
+		t.Fatalf("alterar conta: %+v %v", c, err)
+	}
+
+	o, err := a.CriarOcorrencia(eu, NovaOcorrencia{ContaID: c.ID, Competencia: "2026-03", Vencimento: "2026-03-12", ValorCentavos: p(int64(9000))})
+	if err != nil || o.Status != "a_pagar" || o.Vencimento.Format("02") != "12" {
+		t.Fatalf("lançar: %+v %v", o, err)
+	}
+	if _, err := a.CriarOcorrencia(eu, NovaOcorrencia{ContaID: c.ID, Competencia: "2026-03"}); err == nil {
+		t.Error("lançamento repetido aceito")
+	}
+	av, err := a.CriarOcorrencia(eu, NovaOcorrencia{NovaConta: "Conserto", ContaHledger: "despesas:casa:sp:manutenção", Competencia: "2026-03", ValorCentavos: p(int64(50000))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if avc, _ := a.Banco.ObterConta(av.ContaID); avc.Ativa {
+		t.Error("conta avulsa ficou ativa")
+	}
+
+	o, err = a.AlterarOcorrencia(eu, o.ID, Alteracao{DataAlvo: p("2026-03-08"), ValorCentavos: p(int64(9500))})
+	if err != nil || o.DataAlvo.Format("02") != "08" {
+		t.Fatalf("alterar datas: %+v %v", o, err)
+	}
+	h, _ := a.Historico(banco.FiltroHistorico{Ref: "ocorrencia:" + itoa(o.ID), Limite: 1})
+	o, err = a.Desfazer(eu, h[0].ID)
+	if err != nil || o.DataAlvo != nil || *o.ValorCentavos != 9000 {
+		t.Fatalf("desfazer: %+v %v", o, err)
+	}
+	if err := a.ApagarOcorrencia(eu, av.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Banco.Obter(av.ID); err == nil {
+		t.Error("não apagou")
+	}
+	todos, _ := a.Historico(banco.FiltroHistorico{})
+	ops := map[string]int{}
+	for _, e := range todos {
+		ops[e.Operacao]++
+	}
+	want := map[string]int{"criar_conta": 3, "alterar_conta": 2, "criar_ocorrencia": 3, "alterar_ocorrencia": 2, "apagar_ocorrencia": 1}
+	for k, v := range want {
+		if ops[k] != v {
+			t.Errorf("%s: %d, quero %d (%v)", k, ops[k], v, ops)
+		}
+	}
+}
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }

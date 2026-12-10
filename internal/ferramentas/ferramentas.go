@@ -32,13 +32,79 @@ func (f *Ferramentas) Servidor() *mcp.Server {
 	mcp.AddTool(s, &mcp.Tool{Name: "agenda", Description: "Lista ocorrências da agenda (conta num mês), filtrando por competência AAAA-MM (de/ate), status e trecho do nome da conta. Sem filtro de mês, usa o mês atual."}, f.agenda)
 	mcp.AddTool(s, &mcp.Tool{Name: "resumo_do_mes", Description: "Contagem e soma por status de uma competência, com quantas a_pagar estão atrasadas e quantas vencem em 7 dias."}, f.resumo)
 	mcp.AddTool(s, &mcp.Tool{Name: "marcar_pago", Description: "Marca uma ocorrência como paga, com o valor real (centavos) e a data do pagamento (AAAA-MM-DD; padrão hoje). Gera a transação no hledger."}, f.marcarPago)
-	mcp.AddTool(s, &mcp.Tool{Name: "alterar_ocorrencia", Description: "Altera status, valor (centavos), data de pagamento, pagador, contrapartida (conta do hledger de onde saiu o dinheiro) ou observação de uma ocorrência."}, f.alterar)
+	mcp.AddTool(s, &mcp.Tool{Name: "alterar_ocorrencia", Description: "Altera status, valor (centavos), data de pagamento, vencimento, data alvo, pagador (quem paga quando não é o dono), contrapartida (conta do hledger de onde saiu o dinheiro) ou observação de uma ocorrência. Datas em AAAA-MM-DD; \"\" limpa."}, f.alterar)
 	mcp.AddTool(s, &mcp.Tool{Name: "gerar_mes", Description: "Cria as ocorrências de uma competência (AAAA-MM; só o mês atual ou o próximo) para as contas ativas que ainda não a têm, com o último valor como estimativa. O servidor já faz isso sozinho de hora em hora."}, f.gerarMes)
 	mcp.AddTool(s, &mcp.Tool{Name: "listar_contas", Description: "Lista as contas recorrentes (boletos, faturas), com conta do hledger, dias de vencimento e alvo e se está ativa."}, f.contas)
 	mcp.AddTool(s, &mcp.Tool{Name: "relatorio_hledger", Description: "Roda um relatório do hledger, só leitura: comando (bal, is, bs, cf, reg, aregister, print, accounts, stats, payees, tags, activity...) e args (consulta e opções, como 'despesas --depth 3 -M -b 2025'). Devolve o texto."}, f.relatorio)
 	mcp.AddTool(s, &mcp.Tool{Name: "importar_extrato", Description: "Importa um extrato CSV com hledger import, usando as regras regras/<conta>.rules do diretório de dados; não duplica o que já foi importado. Use simular=true primeiro para ver as transações."}, f.importar)
 	mcp.AddTool(s, &mcp.Tool{Name: "conciliacao", Description: "Pareia pagamentos da agenda com lançamentos de extrato pela conta de passagem 'ativos:a conciliar' (mesmo valor, até N dias). Mostra os pares, o que só está na agenda (falta extrato ou foi pago por outro meio) e o que só está no extrato (despesa sem conta na agenda)."}, f.conciliacao)
+	mcp.AddTool(s, &mcp.Tool{Name: "lancar_conta", Description: "Lança uma conta num mês (competência AAAA-MM): de uma conta recorrente existente (conta_id, quando o mês ainda não a tem) ou de uma conta nova (nova_conta + conta_hledger; recorrente=true para ela entrar nos próximos meses). Vencimento e data alvo em AAAA-MM-DD, valor em centavos."}, f.lancar)
+	mcp.AddTool(s, &mcp.Tool{Name: "apagar_ocorrencia", Description: "Apaga o lançamento de uma conta num mês (o estado anterior fica no histórico)."}, f.apagar)
+	mcp.AddTool(s, &mcp.Tool{Name: "criar_conta", Description: "Cria uma conta recorrente (nome, conta_hledger, dia_vencimento, dia_alvo, tags, observacoes). Ativa: entra na agenda do mês atual e do próximo na geração automática."}, f.criarConta)
+	mcp.AddTool(s, &mcp.Tool{Name: "alterar_conta", Description: "Altera uma conta recorrente: nome, conta_hledger, dias de vencimento e alvo (0 limpa), ativa, tags, observacoes. Meses já lançados não mudam de data."}, f.alterarConta)
+	mcp.AddTool(s, &mcp.Tool{Name: "historico", Description: "Histórico de alterações (quem, quando, de onde, o que mudou), mais recentes primeiro; filtro opcional por ref, como ocorrencia:123 ou conta:5."}, f.historico)
+	mcp.AddTool(s, &mcp.Tool{Name: "desfazer", Description: "Desfaz uma alteração de conta do mês registrada no histórico (id do evento), voltando os campos ao valor de antes."}, f.desfazer)
 	return s
+}
+
+func (f *Ferramentas) lancar(ctx context.Context, req *mcp.CallToolRequest, in app.NovaOcorrencia) (*mcp.CallToolResult, servidor.OcorrenciaJSON, error) {
+	o, err := f.a.CriarOcorrencia(autor(ctx, req), in)
+	return nil, servidor.ParaJSON(o), err
+}
+
+// ID identifica um registro.
+type ID struct {
+	ID int64 `json:"id"`
+}
+
+// Ok confirma uma operação.
+type Ok struct {
+	Ok bool `json:"ok"`
+}
+
+func (f *Ferramentas) apagar(ctx context.Context, req *mcp.CallToolRequest, in ID) (*mcp.CallToolResult, Ok, error) {
+	err := f.a.ApagarOcorrencia(autor(ctx, req), in.ID)
+	return nil, Ok{err == nil}, err
+}
+
+func (f *Ferramentas) criarConta(ctx context.Context, req *mcp.CallToolRequest, in app.AlteracaoConta) (*mcp.CallToolResult, servidor.ContaJSON, error) {
+	c, err := f.a.CriarConta(autor(ctx, req), in)
+	return nil, servidor.ContaParaJSON(c), err
+}
+
+// AlteracaoContaMCP é a alteração de conta com id.
+type AlteracaoContaMCP struct {
+	ID int64 `json:"id" jsonschema:"id da conta"`
+	app.AlteracaoConta
+}
+
+func (f *Ferramentas) alterarConta(ctx context.Context, req *mcp.CallToolRequest, in AlteracaoContaMCP) (*mcp.CallToolResult, servidor.ContaJSON, error) {
+	c, err := f.a.AlterarConta(autor(ctx, req), in.ID, in.AlteracaoConta)
+	return nil, servidor.ContaParaJSON(c), err
+}
+
+// FiltroHistorico filtra o histórico.
+type FiltroHistorico struct {
+	Ref    string `json:"ref,omitempty" jsonschema:"ocorrencia:ID, conta:ID ou mes:AAAA-MM"`
+	Limite int    `json:"limite,omitempty" jsonschema:"padrão 50"`
+}
+
+// Eventos embrulha a lista.
+type Eventos struct {
+	Eventos []banco.Evento `json:"eventos"`
+}
+
+func (f *Ferramentas) historico(_ context.Context, _ *mcp.CallToolRequest, in FiltroHistorico) (*mcp.CallToolResult, Eventos, error) {
+	if in.Limite <= 0 {
+		in.Limite = 50
+	}
+	l, err := f.a.Historico(banco.FiltroHistorico{Ref: in.Ref, Limite: in.Limite})
+	return nil, Eventos{l}, err
+}
+
+func (f *Ferramentas) desfazer(ctx context.Context, req *mcp.CallToolRequest, in ID) (*mcp.CallToolResult, servidor.OcorrenciaJSON, error) {
+	o, err := f.a.Desfazer(autor(ctx, req), in.ID)
+	return nil, servidor.ParaJSON(o), err
 }
 
 // PedidoConciliacao filtra a conciliação.

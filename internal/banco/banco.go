@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -418,4 +419,51 @@ func (b *Banco) ObterConta(id int64) (Conta, error) {
 		}
 	}
 	return Conta{}, ErrNaoEncontrada
+}
+
+// CriarConta insere uma conta nova; recusa nome repetido.
+func (b *Banco) CriarConta(c Conta) (int64, error) {
+	var id int64
+	err := b.db.QueryRow(`INSERT INTO contas (nome, conta_hledger, dia_vencimento, dia_alvo, ativa, ordem, observacoes, tags)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+		c.Nome, c.ContaHledger, c.DiaVencimento, c.DiaAlvo, c.Ativa, c.Ordem, c.Observacoes, c.Tags).Scan(&id)
+	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
+		return 0, fmt.Errorf("já existe uma conta chamada %q", c.Nome)
+	}
+	return id, err
+}
+
+// AtualizarConta grava todos os campos da conta de mesmo id.
+func (b *Banco) AtualizarConta(c Conta) error {
+	r, err := b.db.Exec(`UPDATE contas SET nome=?, conta_hledger=?, dia_vencimento=?, dia_alvo=?, ativa=?, ordem=?, observacoes=?, tags=? WHERE id=?`,
+		c.Nome, c.ContaHledger, c.DiaVencimento, c.DiaAlvo, c.Ativa, c.Ordem, c.Observacoes, c.Tags, c.ID)
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return fmt.Errorf("já existe uma conta chamada %q", c.Nome)
+		}
+		return err
+	}
+	if n, _ := r.RowsAffected(); n == 0 {
+		return ErrNaoEncontrada
+	}
+	return nil
+}
+
+// ApagarOcorrencia remove uma ocorrência.
+func (b *Banco) ApagarOcorrencia(id int64) error {
+	r, err := b.db.Exec(`DELETE FROM ocorrencias WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := r.RowsAffected(); n == 0 {
+		return ErrNaoEncontrada
+	}
+	return nil
+}
+
+// ExisteOcorrencia diz se a conta já tem ocorrência na competência.
+func (b *Banco) ExisteOcorrencia(contaID int64, competencia string) (bool, error) {
+	var n int
+	err := b.db.QueryRow(`SELECT count(*) FROM ocorrencias WHERE conta_id = ? AND competencia = ?`, contaID, competencia).Scan(&n)
+	return n > 0, err
 }
