@@ -8,7 +8,7 @@ export function ContasHledger() {
   return <datalist id="contas-hledger">{l.map((c) => <option key={c} value={c} />)}</datalist>
 }
 
-function Gaveta({ titulo, fechar, children }: { titulo: string; fechar: () => void; children: React.ReactNode }) {
+export function Gaveta({ titulo, fechar, children }: { titulo: string; fechar: () => void; children: React.ReactNode }) {
   useEffect(() => {
     const f = (e: KeyboardEvent) => e.key === "Escape" && fechar()
     addEventListener("keydown", f)

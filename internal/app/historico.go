@@ -108,6 +108,7 @@ func diferencas(antes, depois banco.Ocorrencia) Mudancas {
 	cmp("observacao", antes.Observacao, depois.Observacao)
 	cmp("vencimento", dia(antes.Vencimento), dia(depois.Vencimento))
 	cmp("data_alvo", dia(antes.DataAlvo), dia(depois.DataAlvo))
+	cmp("lancamentos", antes.Lancamentos, depois.Lancamentos)
 	return m
 }
 

@@ -109,7 +109,7 @@ func normal(m map[string]any) map[string]any {
 func camposOcorrencia(o banco.Ocorrencia) map[string]any {
 	return normal(map[string]any{
 		"status": o.Status, "valor_centavos": ptr(o.ValorCentavos), "pago_em": dia(o.PagoEm), "pagador": o.Pagador,
-		"contrapartida": o.Contrapartida, "observacao": o.Observacao, "vencimento": dia(o.Vencimento), "data_alvo": dia(o.DataAlvo),
+		"contrapartida": o.Contrapartida, "observacao": o.Observacao, "vencimento": dia(o.Vencimento), "data_alvo": dia(o.DataAlvo), "lancamentos": o.Lancamentos,
 	})
 }
 
@@ -122,7 +122,7 @@ func camposConta(c banco.Conta) map[string]any {
 	}
 	return normal(map[string]any{
 		"nome": c.Nome, "conta_hledger": c.ContaHledger, "dia_vencimento": n(c.DiaVencimento), "dia_alvo": n(c.DiaAlvo),
-		"ativa": c.Ativa, "ordem": c.Ordem, "tags": c.Tags, "observacoes": c.Observacoes, "teto_centavos": ptr(c.TetoCentavos),
+		"ativa": c.Ativa, "ordem": c.Ordem, "modelo": c.Modelo, "tags": c.Tags, "observacoes": c.Observacoes, "teto_centavos": ptr(c.TetoCentavos),
 	})
 }
 
@@ -333,7 +333,7 @@ func (a *App) aplicar(ctx context.Context, it Item, alvo alvoAlterado) error {
 			return nil
 		}
 		alt := Alteracao{Status: muda("status"), PagoEm: muda("pago_em"), Pagador: muda("pagador"),
-			Contrapartida: muda("contrapartida"), Observacao: muda("observacao"), Vencimento: muda("vencimento"), DataAlvo: muda("data_alvo")}
+			Contrapartida: muda("contrapartida"), Observacao: muda("observacao"), Vencimento: muda("vencimento"), DataAlvo: muda("data_alvo"), Lancamentos: muda("lancamentos")}
 		if x, ok := v["valor_centavos"]; ok {
 			if x == nil {
 				return fmt.Errorf("%s: nessa versão o valor era vazio; o bux não limpa valor: edite à mão", it.Alvo)
@@ -375,6 +375,8 @@ func (a *App) aplicar(ctx context.Context, it Item, alvo alvoAlterado) error {
 			case "ativa":
 				b, _ := v.(bool)
 				alt.Ativa = &b
+			case "modelo":
+				alt.Modelo = texto(v)
 			case "ordem":
 				o := int(inteiro(v))
 				alt.Ordem = &o

@@ -19,7 +19,7 @@ const instrucoes = `bux: finanças pessoais sobre o hledger. A agenda (contas re
 Status: a_pagar, pago, sem_consumo, pago_por_terceiro, cancelado, previsao, desconhecido, em_cancelamento (pediu para cancelar; pode vir residual), em_contratacao (cobrança pode começar).
 Rotina: a agenda do mês atual e do próximo é criada sozinha; ao pagar, marcar_pago com o valor real e a data (gera a transação no hledger com a tag bux:<id>). "O que vence esta semana?": agenda com status a_pagar e o mês atual. Relatórios: relatorio_hledger (bal, is, bs, cf, reg...), só leitura.
 Lançar conta nova ou avulsa num mês: lancar_conta; contas recorrentes: criar_conta, alterar_conta; apagar um lançamento: apagar_ocorrencia. Toda alteração (de qualquer origem) fica no historico com as versões dos objetos. Nada se desfaz: restaurar_versao põe um objeto como estava logo depois de um evento; voltar_ao_ponto põe tudo como estava num momento (simule antes e mostre o plano). Extratos: importar_extrato (simular primeiro); conciliacao pareia agenda e extrato.
-Ao alterar algo, diga o que ficou gravado (conta, mês, status, valor).`
+Ao pagar, o lançamento no hledger segue o modelo da conta (campo modelo: [{conta, parte}], parte "100%", "-40%", "R$ 10,00" ou "" para fechar em zero); para um lançamento diferente, mande lancamentos [{conta, valor_centavos}]. O campo pagador é só informativo. Ao alterar algo, diga o que ficou gravado (conta, mês, status, valor, lançamento).`
 
 // Ferramentas guarda o app.
 type Ferramentas struct{ a *app.App }

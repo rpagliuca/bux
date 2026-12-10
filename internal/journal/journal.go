@@ -4,6 +4,7 @@
 package journal
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -68,6 +69,22 @@ func Transacao(o banco.Ocorrencia) string {
 		fmt.Fprintf(&b, ", situacao:%s", limparTag(o.SituacaoOriginal))
 	}
 	b.WriteString("\n")
+	var linhas []struct {
+		Conta         string `json:"conta"`
+		ValorCentavos *int64 `json:"valor_centavos"`
+	}
+	if o.Lancamentos != "" && json.Unmarshal([]byte(o.Lancamentos), &linhas) == nil && len(linhas) >= 2 {
+		// O lançamento escolhido ao pagar (modelo da conta, ajustado).
+		for _, l := range linhas {
+			if l.ValorCentavos == nil {
+				fmt.Fprintf(&b, "    %s\n", NomeDeConta(l.Conta))
+				continue
+			}
+			fmt.Fprintf(&b, "    %-50s  %s\n", NomeDeConta(l.Conta), FormatarValor(*l.ValorCentavos))
+		}
+		b.WriteString("\n")
+		return b.String()
+	}
 	fmt.Fprintf(&b, "    %-50s  %s\n", NomeDeConta(o.ContaHledger), FormatarValor(*o.ValorCentavos))
 	fmt.Fprintf(&b, "    %s\n\n", NomeDeConta(o.Contrapartida))
 	return b.String()

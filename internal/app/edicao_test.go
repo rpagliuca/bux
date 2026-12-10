@@ -218,3 +218,42 @@ func TestRestaurarVersao(t *testing.T) {
 		t.Errorf("reconstruída: %d, quero 800", *x.ValorCentavos)
 	}
 }
+
+func TestModeloELancamentos(t *testing.T) {
+	a := novo(t)
+	if _, err := a.CriarConta(eu, AlteracaoConta{Nome: p("X"), ContaHledger: p("despesas:x"), Modelo: p(`[{"conta":"despesas:x","parte":"100%"},{"conta":"a","parte":""},{"conta":"b","parte":""}]`)}); err == nil {
+		t.Error("modelo com duas linhas vazias aceito")
+	}
+	c, err := a.CriarConta(eu, AlteracaoConta{Nome: p("Escola"), ContaHledger: p("despesas:escola"), Modelo: p(`[{"conta":"despesas:escola","parte":"100%"},{"conta":"passivos:Fulana","parte":""}]`)})
+	if err != nil || c.Modelo == "" {
+		t.Fatalf("%+v %v", c, err)
+	}
+	if v, _ := parte("-40%", 1000); *v != -400 {
+		t.Errorf("parte -40%%: %d", *v)
+	}
+	if v, _ := parte("R$ 1.234,5", 0); *v != 123450 {
+		t.Errorf("parte reais: %d", *v)
+	}
+	o, _ := a.CriarOcorrencia(eu, NovaOcorrencia{ContaID: c.ID, Competencia: "2026-03", ValorCentavos: p(int64(1000))})
+	if _, err := a.AlterarOcorrencia(eu, o.ID, Alteracao{Status: p("pago"), Lancamentos: p(`[{"conta":"despesas:escola","valor_centavos":1000},{"conta":"passivos:Fulana","valor_centavos":-900}]`)}); err == nil {
+		t.Error("lançamento que não fecha aceito")
+	}
+	o, err = a.AlterarOcorrencia(eu, o.ID, Alteracao{Status: p("pago"), Lancamentos: p(`[{"conta":"despesas:escola","valor_centavos":1000},{"conta":"passivos:Fulana"}]`)})
+	if err != nil || !strings.Contains(o.Lancamentos, `-1000`) {
+		t.Fatalf("%+v %v", o.Lancamentos, err)
+	}
+	j, _ := os.ReadFile(filepath.Join(a.Dados, "journals", PrefixoJournal+"-2026.journal"))
+	if !strings.Contains(string(j), "passivos:Fulana") || strings.Contains(string(j), ContrapartidaPadrao) {
+		t.Errorf("journal:\n%s", j)
+	}
+}
+
+func TestPagarUsaModelo(t *testing.T) {
+	a := novo(t)
+	c, _ := a.CriarConta(eu, AlteracaoConta{Nome: p("Mercado"), ContaHledger: p("despesas:mercado"), Modelo: p(`[{"conta":"despesas:mercado","parte":"50%"},{"conta":"despesas:outra","parte":"50%"},{"conta":"passivos:Beltrana","parte":""}]`)})
+	o, _ := a.CriarOcorrencia(eu, NovaOcorrencia{ContaID: c.ID, Competencia: "2026-03", ValorCentavos: p(int64(1001))})
+	o, err := a.AlterarOcorrencia(eu, o.ID, Alteracao{Status: p("pago")})
+	if err != nil || o.Lancamentos != `[{"conta":"despesas:mercado","valor_centavos":501},{"conta":"despesas:outra","valor_centavos":501},{"conta":"passivos:Beltrana","valor_centavos":-1002}]` {
+		t.Fatalf("%s %v", o.Lancamentos, err)
+	}
+}

@@ -1,5 +1,6 @@
+import { Pagar } from "./Pagar"
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { api, centavos, diaLocal, lerValor, mesAtual, nomeMes, somarMes, STATUS, type Ocorrencia } from "./api"
+import { api, centavos, diaLocal, mesAtual, nomeMes, somarMes, STATUS, type Ocorrencia } from "./api"
 import { EditarOcorrencia, LancarConta } from "./Edicao"
 
 const hoje = () => diaLocal()
@@ -177,11 +178,11 @@ export default function Agenda() {
               <th className="cursor-pointer px-3 py-2" onClick={() => setOrdem("data")} title="Ordenar por data">Alvo{ordem === "data" && " ▾"}</th><th className="px-3 py-2">Vcto</th>
               <th className="cursor-pointer px-3 py-2" onClick={() => setOrdem("conta")} title="Ordenar por nome">Conta{ordem === "conta" && " ▾"}</th>
               <th className="cursor-pointer px-3 py-2 text-right" onClick={() => setOrdem(ordem === "valor" ? "variacao" : "valor")}
-                title="Clique: maior valor; de novo: maior variação contra o mês anterior">{ordem === "variacao" ? "Valor (variação ▾)" : `Valor${ordem === "valor" ? " ▾" : ""}`}</th><th className="px-3 py-2">Status</th><th className="px-3 py-2" title="Quem paga esta conta quando não é você (status Pago por terceiro). Vazio = você.">Quem paga</th><th className="px-3 py-2">Pagamento</th><th className="px-3 py-2">Obs.</th>
+                title="Clique: maior valor; de novo: maior variação contra o mês anterior">{ordem === "variacao" ? "Valor (variação ▾)" : `Valor${ordem === "valor" ? " ▾" : ""}`}</th><th className="px-3 py-2">Status</th><th className="px-3 py-2" title="Só informativo (veio da planilha). O que vale para a contabilidade é o lançamento escolhido ao pagar (modelo da conta).">Quem paga (info)</th><th className="px-3 py-2">Pagamento</th><th className="px-3 py-2">Obs.</th>
             </tr>
           </thead>
           <tbody>
-            {visiveis.map((o, i) => <Linha key={o.id} o={o} mover={ordem === "data" && (mesmoDia(visiveis[i - 1], o) || mesmoDia(o, visiveis[i + 1])) ? (d) => mover(i, d) : undefined} atrasada={o.status === "a_pagar" && (prazo(o) ?? "9") < hoje()} alterar={alterar} editar={() => setEditando(o)} selecionada={sel.has(o.id)} marcar={() => marcar(o.id)} anterior={anterior.get(o.conta_id)} />)}
+            {visiveis.map((o, i) => <Linha key={o.id} o={o} atualizado={(n) => setLista((l) => l.map((x) => (x.id === n.id ? n : x)))} mover={ordem === "data" && (mesmoDia(visiveis[i - 1], o) || mesmoDia(o, visiveis[i + 1])) ? (d) => mover(i, d) : undefined} atrasada={o.status === "a_pagar" && (prazo(o) ?? "9") < hoje()} alterar={alterar} editar={() => setEditando(o)} selecionada={sel.has(o.id)} marcar={() => marcar(o.id)} anterior={anterior.get(o.conta_id)} />)}
             {visiveis.length === 0 && (
               <tr><td colSpan={9} className="px-3 py-6 text-center text-zinc-500">Sem ocorrências em {nomeMes(mes)}.</td></tr>
             )}
@@ -207,23 +208,18 @@ function Cartao({ titulo, valor, detalhe, alerta }: { titulo: string; valor: str
   )
 }
 
-function Linha({ o, atrasada, alterar, editar, selecionada, marcar, anterior, mover }: { o: Ocorrencia; mover?: (d: -1 | 1) => void; atrasada: boolean; alterar: (o: Ocorrencia, alt: Record<string, unknown>) => void; editar: () => void; selecionada: boolean; marcar: () => void; anterior?: number }) {
-  const [pagando, setPagando] = useState(false)
-  const [valor, setValor] = useState("")
-  const [data, setData] = useState(hoje())
-  const st = STATUS[o.status] ?? { rotulo: o.status, cor: "" }
+// As contas do lançamento além da despesa (ou a contrapartida, no padrão).
+function resumoLancamento(o: Ocorrencia) {
+  try {
+    const l = JSON.parse(o.lancamentos || "[]") as { conta: string }[]
+    if (l.length >= 2) return l.filter((x) => x.conta !== o.conta_hledger).map((x) => x.conta).join(", ")
+  } catch { /* padrão */ }
+  return o.contrapartida
+}
 
-  function abrir() {
-    setValor(o.valor_centavos != null ? (o.valor_centavos / 100).toFixed(2).replace(".", ",") : "")
-    setData(hoje())
-    setPagando(true)
-  }
-  function confirmar() {
-    const v = lerValor(valor)
-    if (v == null) return
-    alterar(o, { status: "pago", valor_centavos: v, pago_em: data })
-    setPagando(false)
-  }
+function Linha({ o, atrasada, alterar, editar, selecionada, marcar, anterior, mover, atualizado }: { o: Ocorrencia; atualizado: (o: Ocorrencia) => void; mover?: (d: -1 | 1) => void; atrasada: boolean; alterar: (o: Ocorrencia, alt: Record<string, unknown>) => void; editar: () => void; selecionada: boolean; marcar: () => void; anterior?: number }) {
+  const [pagando, setPagando] = useState(false)
+  const st = STATUS[o.status] ?? { rotulo: o.status, cor: "" }
 
   return (
     <tr className={`border-t border-zinc-200 dark:border-zinc-800 ${atrasada ? "bg-rose-50 dark:bg-rose-950/40" : ""}`}>
@@ -261,27 +257,20 @@ function Linha({ o, atrasada, alterar, editar, selecionada, marcar, anterior, mo
       </td>
       <td className="px-3 py-1.5">
         <input key={o.pagador} defaultValue={o.pagador} placeholder="você"
-          title="Quem paga esta conta quando não é você. Enter ou sair do campo grava."
+          title="Só informativo. O que vai para o hledger é o lançamento do botão Pagar (modelo da conta). Enter ou sair do campo grava."
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
           onBlur={(e) => e.target.value.trim() !== o.pagador && alterar(o, { pagador: e.target.value.trim() })}
           className="w-24 rounded border border-transparent bg-transparent px-1 py-0.5 text-xs hover:border-zinc-300 focus:border-zinc-300 dark:hover:border-zinc-700" />
       </td>
       <td className="px-3 py-1.5">
-        {pagando ? (
-          <span className="flex items-center gap-1">
-            <input value={valor} onChange={(e) => setValor(e.target.value)} placeholder="valor" autoFocus
-              onKeyDown={(e) => e.key === "Enter" && confirmar()}
-              className="num w-24 rounded border border-zinc-300 bg-white px-1 py-0.5 dark:border-zinc-700 dark:bg-zinc-900" />
-            <input type="date" value={data} onChange={(e) => setData(e.target.value)}
-              className="rounded border border-zinc-300 bg-white px-1 py-0.5 dark:border-zinc-700 dark:bg-zinc-900" />
-            <button className="btn" onClick={confirmar}>OK</button>
-            <button className="btn" onClick={() => setPagando(false)}>×</button>
-          </span>
-        ) : o.status === "pago" ? (
-          <span className="num text-xs text-zinc-500">{o.pago_em ? diaMes(o.pago_em) : "sem data"} · {o.contrapartida}</span>
+        {o.status === "pago" ? (
+          <button className="num text-left text-xs text-zinc-500 underline decoration-zinc-300 underline-offset-2" title="Ver ou ajustar o lançamento no hledger" onClick={() => setPagando(true)}>
+            {o.pago_em ? diaMes(o.pago_em) : "sem data"} · {resumoLancamento(o)}
+          </button>
         ) : (
-          <button className="btn" onClick={abrir}>Pagar</button>
+          <button className="btn" onClick={() => setPagando(true)}>Pagar</button>
         )}
+        {pagando && <Pagar o={o} fechar={() => setPagando(false)} pago={(n) => atualizado(n)} />}
       </td>
       <td className="max-w-56 px-3 py-1.5 text-xs text-zinc-500">
         <input key={o.observacao} defaultValue={o.observacao} title={o.observacao} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} onBlur={(e) => e.target.value !== o.observacao && alterar(o, { observacao: e.target.value })}

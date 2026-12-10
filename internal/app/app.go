@@ -58,6 +58,9 @@ type Alteracao struct {
 	Observacao    *string `json:"observacao,omitempty"`
 	Vencimento    *string `json:"vencimento,omitempty"` // AAAA-MM-DD; "" limpa
 	DataAlvo      *string `json:"data_alvo,omitempty"`  // AAAA-MM-DD; "" limpa
+	// Lancamentos: JSON [{conta, valor_centavos}] do lançamento no hledger (uma linha pode ficar
+	// sem valor e fecha em zero); "" volta ao padrão (conta_hledger contra contrapartida).
+	Lancamentos *string `json:"lancamentos,omitempty"`
 }
 
 // lerData converte "AAAA-MM-DD" (ou "" para limpar) numa data.
@@ -123,6 +126,13 @@ func (a *App) AlterarOcorrencia(ctx context.Context, id int64, alt Alteracao) (o
 	if alt.Observacao != nil {
 		o.Observacao = *alt.Observacao
 	}
+	if alt.Lancamentos != nil {
+		l, err := normalizarLancamentos(*alt.Lancamentos)
+		if err != nil {
+			return o, err
+		}
+		o.Lancamentos = l
+	}
 	if o.Status == banco.StatusPago {
 		if o.Contrapartida == "" {
 			o.Contrapartida = ContrapartidaPadrao
@@ -133,6 +143,14 @@ func (a *App) AlterarOcorrencia(ctx context.Context, id int64, alt Alteracao) (o
 		}
 		if o.ValorCentavos == nil {
 			return o, errors.New("ocorrência paga precisa de valor")
+		}
+		// Pago sem lançamento escolhido (em lote, pelo MCP): vale o modelo da conta.
+		if o.Lancamentos == "" && o.ContaModelo != "" {
+			l, err := lancamentosDoModelo(o.ContaModelo, *o.ValorCentavos)
+			if err != nil {
+				return o, err
+			}
+			o.Lancamentos = l
 		}
 	}
 	if _, err := a.Banco.SalvarOcorrencia(o); err != nil {
