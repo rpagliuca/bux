@@ -46,7 +46,8 @@ func (f *Ferramentas) Servidor() *mcp.Server {
 	mcp.AddTool(s, &mcp.Tool{Name: "historico", Description: "Histórico de alterações (quem, quando, de onde, o que mudou), mais recentes primeiro; filtro opcional por ref, como ocorrencia:123 ou conta:5."}, f.historico)
 	mcp.AddTool(s, &mcp.Tool{Name: "restaurar_versao", Description: "Versão de objeto: põe o objeto de um evento do histórico (id) como estava logo depois dele (conta do mês, conta recorrente ou transação). Depois de um apagamento a versão é 'não existe'; para trazer de volta, restaure o evento anterior. Vira uma operação nova; nada se perde."}, f.restaurar)
 	mcp.AddTool(s, &mcp.Tool{Name: "voltar_ao_ponto", Description: "Versão global: põe tudo o que mudou depois de um evento (id) ou de um instante (quando, RFC 3339) como estava ali. Use simular=true primeiro e mostre o plano; recusa se algum evento posterior não tiver versão guardada. Para reverter, volte ao ponto de antes dele."}, f.voltar)
-	mcp.AddTool(s, &mcp.Tool{Name: "lancar_transacao", Description: "Grava uma transação livre do hledger em manual.journal (transferência entre contas, compra de ativo, saldo inicial, ajuste): data AAAA-MM-DD, descrição e lançamentos [{conta, valor_centavos}]; os valores somam zero ou um fica sem valor. Conferida com hledger check antes de gravar."}, f.lancarTransacao)
+	mcp.AddTool(s, &mcp.Tool{Name: "lancar_transacao", Description: "Grava uma transação livre do hledger em manual.journal (transferência entre contas, compra de ativo, saldo inicial, ajuste): data AAAA-MM-DD, descrição e lançamentos [{conta, valor_centavos}]; os valores somam zero ou um fica sem valor. Conferida com hledger check antes de gravar. comentario vira tags do hledger ('origem:123, x:y'): use para marcar de onde a transação veio e achar depois (relatorio_hledger print tag:origem=123)."}, f.lancarTransacao)
+	mcp.AddTool(s, &mcp.Tool{Name: "remover_transacao", Description: "Tira do manual.journal a transação livre que tem a tag no comentário do cabeçalho (como 'origem:123', posta em lancar_transacao pelo campo comentario). Para corrigir uma transação, remova e lance de novo. Fica no histórico."}, f.removerTransacao)
 	mcp.AddTool(s, &mcp.Tool{Name: "baixar_a_conciliar", Description: "Zera o saldo de 'ativos:a conciliar' acumulado antes de uma data (AAAA-MM-DD), contra patrimônio:pagamentos sem extrato: para pagamentos de antes de haver extratos importados, que nunca vão parear. Grava em manual.journal."}, f.baixa)
 	return s
 }
@@ -345,4 +346,14 @@ func autor(ctx context.Context, req *mcp.CallToolRequest) context.Context {
 		}
 	}
 	return app.ComAutor(ctx, quem, "mcp")
+}
+
+// Tag identifica uma transação livre pela tag do comentário.
+type Tag struct {
+	Tag string `json:"tag" jsonschema:"tag do comentário, como origem:123"`
+}
+
+func (f *Ferramentas) removerTransacao(ctx context.Context, req *mcp.CallToolRequest, in Tag) (*mcp.CallToolResult, Resultado, error) {
+	msg, err := f.a.RemoverTransacaoPorTag(autor(ctx, req), in.Tag)
+	return nil, Resultado{"removida: " + msg}, err
 }

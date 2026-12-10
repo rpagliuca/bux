@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rpagliuca/bux/internal/banco"
 	"github.com/rpagliuca/bux/internal/journal"
 )
 
@@ -141,4 +142,50 @@ func (a *App) removerTransacao(ctx context.Context, ref, descricao, txt string) 
 		return fmt.Errorf("o hledger recusou o journal sem a transação (nada mudou): %v %s", e, saida)
 	}
 	return a.commit("transação removida: " + descricao)
+}
+
+// RemoverTransacaoPorTag tira do manual.journal a transação livre cuja linha de cabeçalho tem a
+// tag (como "origem:123"), para um agente que sincroniza com outro sistema corrigir o que mudou lá.
+func (a *App) RemoverTransacaoPorTag(ctx context.Context, tag string) (string, error) {
+	tag = strings.TrimSpace(tag)
+	if tag == "" || strings.ContainsAny(tag, "\n;") {
+		return "", errors.New("tag inválida")
+	}
+	eventos, err := a.Banco.Historico(banco.FiltroHistorico{Limite: -1})
+	if err != nil {
+		return "", err
+	}
+	manual, _ := os.ReadFile(filepath.Join(a.Dados, ArquivoManual))
+	for i := len(eventos) - 1; i >= 0; i-- { // mais recentes primeiro
+		e := eventos[i]
+		if e.Erro != "" || (e.Operacao != "lancar_transacao") {
+			continue
+		}
+		cab, _, _ := strings.Cut(strings.TrimLeft(e.Detalhe, "\n"), "\n")
+		if !temTag(cab, tag) || !strings.Contains(string(manual), e.Detalhe) {
+			continue
+		}
+		ref := e.Ref
+		if f, ok := fotosDe(e); ok {
+			for r := range f.Depois {
+				ref = r
+			}
+		}
+		return primeiraLinha(e.Detalhe), a.removerTransacao(ctx, ref, e.Alvo, e.Detalhe)
+	}
+	return "", fmt.Errorf("nenhuma transação no %s com a tag %q", ArquivoManual, tag)
+}
+
+// temTag procura a tag no comentário do cabeçalho ("; a:1, b:2").
+func temTag(cabecalho, tag string) bool {
+	_, com, ok := strings.Cut(cabecalho, ";")
+	if !ok {
+		return false
+	}
+	for _, t := range strings.Split(com, ",") {
+		if strings.TrimSpace(t) == tag || strings.HasPrefix(strings.TrimSpace(t), tag+" ") {
+			return true
+		}
+	}
+	return false
 }
