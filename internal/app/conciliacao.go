@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"encoding/csv"
+	"errors"
+	"fmt"
 	"math"
 	"sort"
 	"strings"
@@ -115,4 +117,46 @@ func parear(l []Lancamento, tolerancia int) Conciliacao {
 	sort.Slice(c.SoNaAgenda, func(i, j int) bool { return c.SoNaAgenda[i].Data > c.SoNaAgenda[j].Data })
 	c.SaldoAConciliar = math.Round(c.SaldoAConciliar*100) / 100
 	return c
+}
+
+// ContaSemExtrato recebe a baixa dos pagamentos antigos que nunca terão extrato.
+const ContaSemExtrato = "patrimônio:pagamentos sem extrato"
+
+// BaixarAConciliar zera o saldo de "ativos:a conciliar" acumulado antes da data (AAAA-MM-DD):
+// pagamentos de antes de haver extratos importados nunca vão parear. Grava uma transação em
+// manual.journal (contra patrimônio:pagamentos sem extrato), que pode ser apagada à mão.
+func (a *App) BaixarAConciliar(ctx context.Context, antesDe string) (string, error) {
+	ate, err := time.Parse("2006-01-02", antesDe)
+	if err != nil {
+		return "", errors.New("data: use AAAA-MM-DD")
+	}
+	saida, err := a.Hledger.Rodar(ctx, "bal", []string{ContrapartidaPadrao, "-e", antesDe, "-N", "-O", "csv", "--layout", "bare"})
+	if err != nil {
+		return "", err
+	}
+	r := csv.NewReader(strings.NewReader(saida))
+	linhas, err := r.ReadAll()
+	if err != nil {
+		return "", err
+	}
+	var saldo float64
+	for _, l := range linhas[1:] {
+		if len(l) >= 3 && l[0] == ContrapartidaPadrao {
+			saldo = hledger.Numero(l[2])
+		}
+	}
+	centavos := int64(math.Round(saldo * 100))
+	if centavos == 0 {
+		return "", fmt.Errorf("o saldo de %s antes de %s já é zero", ContrapartidaPadrao, antesDe)
+	}
+	contra := -centavos
+	return a.LancarTransacao(ctx, Transacao{
+		Data:       ate.AddDate(0, 0, -1).Format("2006-01-02"),
+		Descricao:  "Baixa de pagamentos sem extrato até " + ate.AddDate(0, 0, -1).Format("02/01/2006"),
+		Comentario: "bux:baixa-a-conciliar",
+		Lancamentos: []Posting{
+			{Conta: ContrapartidaPadrao, ValorCentavos: &contra},
+			{Conta: ContaSemExtrato},
+		},
+	})
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { reais, somarMes, mesAtual } from "./api"
+import { api, reais, somarMes, mesAtual } from "./api"
 
 type Lanc = { data: string; descricao: string; valor: number }
 type Res = { pares: { agenda: Lanc; extrato: Lanc }[] | null; so_na_agenda: Lanc[] | null; so_no_extrato: Lanc[] | null; saldo_a_conciliar: number }
@@ -25,13 +25,21 @@ export default function Conciliacao() {
   const [desde, setDesde] = useState(`${somarMes(mesAtual(), -2)}-01`)
   const [res, setRes] = useState<Res | null>(null)
   const [erro, setErro] = useState("")
+  const [corte, setCorte] = useState(`${mesAtual()}-01`)
+  const [msg, setMsg] = useState("")
+  const [recarregar, setRecarregar] = useState(0)
+  async function baixar() {
+    if (!confirm(`Zerar o saldo de "ativos:a conciliar" acumulado antes de ${corte.split("-").reverse().join("/")}? Grava uma transação em manual.journal contra "patrimônio:pagamentos sem extrato" (dá para apagar lá).`)) return
+    setErro(""); setMsg("")
+    try { setMsg((await api.baixarAConciliar(corte)).texto); setRecarregar((n) => n + 1) } catch (e) { setErro(String(e)) }
+  }
   useEffect(() => {
     fetch(`/api/conciliacao?desde=${desde}`).then(async (r) => {
       const c = await r.json()
       if (!r.ok) throw new Error(c.erro)
       setRes(c)
     }).catch((e) => setErro(String(e)))
-  }, [desde])
+  }, [desde, recarregar])
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -40,6 +48,12 @@ export default function Conciliacao() {
         </label>
         {res && <span>Saldo em <code>ativos:a conciliar</code>: <b className="num">{reais(res.saldo_a_conciliar)}</b> · {res.pares?.length ?? 0} pares</span>}
       </div>
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-200 p-2 text-sm dark:border-zinc-800">
+        <span className="text-zinc-500">Pagamentos de antes de haver extratos nunca vão parear e deixam o saldo de “a conciliar” sem sentido. Dar baixa no que veio antes de</span>
+        <input type="date" className="campo !w-40" value={corte} onChange={(e) => setCorte(e.target.value)} />
+        <button className="btn" onClick={baixar}>Dar baixa</button>
+      </div>
+      {msg && <pre className="text-xs text-emerald-700 dark:text-emerald-300">gravado:{msg}</pre>}
       {erro && <p className="text-sm text-rose-600">{erro}</p>}
       {res && (
         <div className="grid gap-4 lg:grid-cols-2">

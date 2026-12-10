@@ -34,6 +34,7 @@ func Novo(a *app.App, frontend http.Handler) http.Handler {
 	mux.HandleFunc("GET /api/meses", s.meses)
 	mux.HandleFunc("GET /api/eu", s.eu)
 	mux.HandleFunc("POST /api/transacoes", s.lancarTransacao)
+	mux.HandleFunc("POST /api/conciliacao/baixa", s.baixa)
 	mux.HandleFunc("POST /api/extratos", s.importarExtrato)
 	mux.HandleFunc("POST /api/meses/{competencia}", s.gerarMes)
 	mux.HandleFunc("GET /api/historico", s.historico)
@@ -451,6 +452,22 @@ func (s *servidor) lancarTransacao(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	txt, err := s.a.LancarTransacao(ctx(r), t)
+	if err != nil {
+		falhar(w, err)
+		return
+	}
+	responder(w, http.StatusCreated, map[string]string{"texto": txt})
+}
+
+func (s *servidor) baixa(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		AntesDe string `json:"antes_de"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		falhar(w, err)
+		return
+	}
+	txt, err := s.a.BaixarAConciliar(ctx(r), in.AntesDe)
 	if err != nil {
 		falhar(w, err)
 		return

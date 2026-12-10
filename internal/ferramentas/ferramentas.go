@@ -45,7 +45,18 @@ func (f *Ferramentas) Servidor() *mcp.Server {
 	mcp.AddTool(s, &mcp.Tool{Name: "historico", Description: "Histórico de alterações (quem, quando, de onde, o que mudou), mais recentes primeiro; filtro opcional por ref, como ocorrencia:123 ou conta:5."}, f.historico)
 	mcp.AddTool(s, &mcp.Tool{Name: "desfazer", Description: "Desfaz uma alteração de conta do mês registrada no histórico (id do evento), voltando os campos ao valor de antes."}, f.desfazer)
 	mcp.AddTool(s, &mcp.Tool{Name: "lancar_transacao", Description: "Grava uma transação livre do hledger em manual.journal (transferência entre contas, compra de ativo, saldo inicial, ajuste): data AAAA-MM-DD, descrição e lançamentos [{conta, valor_centavos}]; os valores somam zero ou um fica sem valor. Conferida com hledger check antes de gravar."}, f.lancarTransacao)
+	mcp.AddTool(s, &mcp.Tool{Name: "baixar_a_conciliar", Description: "Zera o saldo de 'ativos:a conciliar' acumulado antes de uma data (AAAA-MM-DD), contra patrimônio:pagamentos sem extrato: para pagamentos de antes de haver extratos importados, que nunca vão parear. Grava em manual.journal."}, f.baixa)
 	return s
+}
+
+// AntesDe é a data de corte.
+type AntesDe struct {
+	AntesDe string `json:"antes_de" jsonschema:"AAAA-MM-DD; zera o saldo acumulado antes deste dia"`
+}
+
+func (f *Ferramentas) baixa(ctx context.Context, req *mcp.CallToolRequest, in AntesDe) (*mcp.CallToolResult, TextoTransacao, error) {
+	txt, err := f.a.BaixarAConciliar(autor(ctx, req), in.AntesDe)
+	return nil, TextoTransacao{txt}, err
 }
 
 // TextoTransacao devolve o que foi gravado.
