@@ -81,3 +81,18 @@ func TestHojeLocal(t *testing.T) {
 		t.Errorf("mês atual = %s", atual)
 	}
 }
+
+func TestInjecaoNoJournal(t *testing.T) {
+	a := novo(t)
+	if _, err := a.CriarConta(eu, AlteracaoConta{Nome: p("X"), ContaHledger: p("despesas:x\ninclude /etc/passwd")}); err == nil {
+		t.Error("conta com quebra de linha aceita")
+	}
+	if _, err := a.CriarConta(eu, AlteracaoConta{Nome: p("Y\ninclude /etc/passwd"), ContaHledger: p("despesas:y")}); err == nil {
+		t.Error("nome com quebra de linha aceito")
+	}
+	c, _ := a.CriarConta(eu, AlteracaoConta{Nome: p("Z"), ContaHledger: p("despesas:z")})
+	o, _ := a.CriarOcorrencia(eu, NovaOcorrencia{ContaID: c.ID, Competencia: "2026-03", ValorCentavos: p(int64(100))})
+	if _, err := a.AlterarOcorrencia(eu, o.ID, Alteracao{Contrapartida: p("ativos:x  R$ 1\n2026-01-01 x")}); err == nil {
+		t.Error("contrapartida com quebra de linha aceita")
+	}
+}

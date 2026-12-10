@@ -60,16 +60,16 @@ func limparTag(s string) string {
 func Transacao(o banco.Ocorrencia) string {
 	data, fonte := DataDaTransacao(o)
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s * %s  ; bux:%d, competencia:%s, data:%s", data.Format("2006-01-02"), o.ContaNome, o.ID, o.Competencia, fonte)
-	if o.ContaTags != "" {
-		fmt.Fprintf(&b, ", %s", o.ContaTags)
+	fmt.Fprintf(&b, "%s * %s  ; bux:%d, competencia:%s, data:%s", data.Format("2006-01-02"), umaLinha(strings.ReplaceAll(o.ContaNome, ";", ",")), o.ID, o.Competencia, fonte)
+	if t := umaLinha(o.ContaTags); t != "" {
+		fmt.Fprintf(&b, ", %s", t)
 	}
 	if o.SituacaoOriginal != "" {
 		fmt.Fprintf(&b, ", situacao:%s", limparTag(o.SituacaoOriginal))
 	}
 	b.WriteString("\n")
-	fmt.Fprintf(&b, "    %-50s  %s\n", o.ContaHledger, FormatarValor(*o.ValorCentavos))
-	fmt.Fprintf(&b, "    %s\n\n", o.Contrapartida)
+	fmt.Fprintf(&b, "    %-50s  %s\n", NomeDeConta(o.ContaHledger), FormatarValor(*o.ValorCentavos))
+	fmt.Fprintf(&b, "    %s\n\n", NomeDeConta(o.Contrapartida))
 	return b.String()
 }
 
@@ -138,4 +138,19 @@ func escrever(caminho, conteudo string) error {
 		return err
 	}
 	return os.Rename(tmp, caminho)
+}
+
+// umaLinha impede que um texto quebre a linha do journal (e injete diretivas como include).
+func umaLinha(s string) string {
+	return strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ", "\t", " ").Replace(s))
+}
+
+// NomeDeConta deixa o nome de conta válido numa linha de lançamento: sem quebra de linha,
+// sem ";" (comentário) e sem dois espaços seguidos (que separariam o valor).
+func NomeDeConta(s string) string {
+	s = strings.ReplaceAll(umaLinha(s), ";", ",")
+	for strings.Contains(s, "  ") {
+		s = strings.ReplaceAll(s, "  ", " ")
+	}
+	return s
 }

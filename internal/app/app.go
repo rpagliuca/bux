@@ -115,7 +115,10 @@ func (a *App) AlterarOcorrencia(ctx context.Context, id int64, alt Alteracao) (o
 		o.Pagador = *alt.Pagador
 	}
 	if alt.Contrapartida != nil {
-		o.Contrapartida = *alt.Contrapartida
+		if err := validarContaHledger("contrapartida", *alt.Contrapartida); err != nil {
+			return o, err
+		}
+		o.Contrapartida = strings.TrimSpace(*alt.Contrapartida)
 	}
 	if alt.Observacao != nil {
 		o.Observacao = *alt.Observacao

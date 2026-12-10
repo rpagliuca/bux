@@ -71,6 +71,12 @@ func (a *App) CriarOcorrencia(ctx context.Context, n NovaOcorrencia) (o banco.Oc
 		}
 	case strings.TrimSpace(n.NovaConta) != "":
 		hl := strings.TrimSpace(n.ContaHledger)
+		if err := validarContaHledger("conta_hledger", hl); err != nil {
+			return o, err
+		}
+		if err := validarLinha("nome", n.NovaConta); err != nil {
+			return o, err
+		}
 		if hl == "" {
 			return o, errors.New("conta nova: informe a conta do hledger (ex.: despesas:casa:sp:luz)")
 		}
@@ -240,6 +246,15 @@ func aplicarConta(c *banco.Conta, alt AlteracaoConta) error {
 	if c.Nome == "" {
 		return errors.New("informe o nome")
 	}
+	if err := validarLinha("nome", c.Nome); err != nil {
+		return err
+	}
+	if err := validarLinha("tags", c.Tags); err != nil {
+		return err
+	}
+	if err := validarContaHledger("conta_hledger", c.ContaHledger); err != nil {
+		return err
+	}
 	if c.ContaHledger == "" {
 		return errors.New("informe a conta do hledger (ex.: despesas:casa:sp:luz)")
 	}
@@ -298,4 +313,19 @@ func (a *App) Desfazer(ctx context.Context, eventoID int64) (banco.Ocorrencia, e
 		}
 	}
 	return a.AlterarOcorrencia(ctx, id, alt)
+}
+
+// validarContaHledger recusa nomes de conta que quebrariam o journal.
+func validarContaHledger(campo, v string) error {
+	if strings.ContainsAny(v, "\r\n\t;") || strings.Contains(v, "  ") {
+		return fmt.Errorf("%s: nome de conta inválido %q (sem quebra de linha, tab, ponto e vírgula ou dois espaços)", campo, v)
+	}
+	return nil
+}
+
+func validarLinha(campo, v string) error {
+	if strings.ContainsAny(v, "\r\n") {
+		return fmt.Errorf("%s: sem quebra de linha", campo)
+	}
+	return nil
 }
