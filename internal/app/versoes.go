@@ -122,7 +122,7 @@ func camposConta(c banco.Conta) map[string]any {
 	}
 	return normal(map[string]any{
 		"nome": c.Nome, "conta_hledger": c.ContaHledger, "dia_vencimento": n(c.DiaVencimento), "dia_alvo": n(c.DiaAlvo),
-		"ativa": c.Ativa, "tags": c.Tags, "observacoes": c.Observacoes, "teto_centavos": ptr(c.TetoCentavos),
+		"ativa": c.Ativa, "ordem": c.Ordem, "tags": c.Tags, "observacoes": c.Observacoes, "teto_centavos": ptr(c.TetoCentavos),
 	})
 }
 
@@ -375,6 +375,9 @@ func (a *App) aplicar(ctx context.Context, it Item, alvo alvoAlterado) error {
 			case "ativa":
 				b, _ := v.(bool)
 				alt.Ativa = &b
+			case "ordem":
+				o := int(inteiro(v))
+				alt.Ordem = &o
 			case "teto_centavos":
 				t := inteiro(v)
 				alt.TetoCentavos = &t

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import { api, centavos, lerValor, type Conta } from "./api"
 import { ContasHledger } from "./Edicao"
 
-type Campo = "nome" | "conta_hledger" | "tags" | "dia_vencimento" | "dia_alvo" | "observacoes"
+type Campo = "nome" | "conta_hledger" | "tags" | "dia_vencimento" | "dia_alvo" | "observacoes" | "ordem"
 
 export default function Contas() {
   const [contas, setContas] = useState<Conta[]>([])
@@ -25,7 +25,7 @@ export default function Contas() {
   function gravarCampo(c: Conta, campo: Campo, v: string) {
     const atual = c[campo] == null ? "" : String(c[campo])
     if (v.trim() === atual) return
-    if (campo === "dia_vencimento" || campo === "dia_alvo") alterar(c, { [campo]: v.trim() === "" ? 0 : Number(v) })
+    if (campo === "dia_vencimento" || campo === "dia_alvo" || campo === "ordem") alterar(c, { [campo]: v.trim() === "" ? 0 : Number(v) })
     else alterar(c, { [campo]: v })
   }
   const b = busca.trim().toLowerCase()
@@ -51,7 +51,7 @@ export default function Contas() {
       <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
         <table className="w-full text-sm">
           <thead className="bg-zinc-100 text-left text-xs uppercase text-zinc-500 dark:bg-zinc-900">
-            <tr><th className="px-3 py-2">Conta</th><th className="px-3 py-2">hledger</th><th className="px-3 py-2">Tags</th><th className="px-3 py-2 w-16">Vcto</th><th className="px-3 py-2 w-16">Alvo</th><th className="px-3 py-2" title="Teto mensal: acima dele a agenda e a grade avisam">Teto</th><th className="px-3 py-2">Obs.</th><th className="px-3 py-2">Ativa</th><th></th></tr>
+            <tr><th className="px-3 py-2">Conta</th><th className="px-3 py-2">hledger</th><th className="px-3 py-2">Tags</th><th className="px-3 py-2 w-16">Vcto</th><th className="px-3 py-2 w-16">Alvo</th><th className="px-3 py-2 w-16" title="Desempate entre contas com a mesma data alvo e vencimento (menor primeiro); também pelas setas ↑↓ da Agenda">Ordem</th><th className="px-3 py-2" title="Teto mensal: acima dele a agenda e a grade avisam">Teto</th><th className="px-3 py-2">Obs.</th><th className="px-3 py-2">Ativa</th><th></th></tr>
           </thead>
           <tbody>
             {visiveis.map((c) => (
@@ -61,6 +61,7 @@ export default function Contas() {
                 <td className="px-2 py-1">{campo(c, "tags", "font-mono text-xs")}</td>
                 <td className="px-2 py-1">{campo(c, "dia_vencimento", "num w-12")}</td>
                 <td className="px-2 py-1">{campo(c, "dia_alvo", "num w-12")}</td>
+                <td className="px-2 py-1">{campo(c, "ordem", "num w-12")}</td>
                 <td className="px-2 py-1">
                   <input key={`${c.id}-teto-${c.teto_centavos ?? ""}`} defaultValue={c.teto_centavos != null ? centavos(c.teto_centavos).replace("R$", "").trim() : ""} placeholder="—"
                     onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}

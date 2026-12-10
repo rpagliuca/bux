@@ -87,6 +87,7 @@ type OcorrenciaJSON struct {
 	Origem        string  `json:"origem"`
 	Observacao    string  `json:"observacao"`
 	ContaTeto     *int64  `json:"conta_teto"`
+	ContaOrdem    int     `json:"conta_ordem"`
 }
 
 func data(t *time.Time) *string {
@@ -102,7 +103,7 @@ func ParaJSON(o banco.Ocorrencia) OcorrenciaJSON {
 	return OcorrenciaJSON{ID: o.ID, ContaID: o.ContaID, Conta: o.ContaNome, ContaHledger: o.ContaHledger, Competencia: o.Competencia,
 		Vencimento: data(o.Vencimento), DataAlvo: data(o.DataAlvo), ValorCentavos: o.ValorCentavos, Status: o.Status,
 		Pagador: o.Pagador, Contrapartida: o.Contrapartida, Situacao: o.SituacaoOriginal, PagoEm: data(o.PagoEm),
-		Origem: o.Origem, Observacao: o.Observacao, ContaTeto: o.ContaTeto}
+		Origem: o.Origem, Observacao: o.Observacao, ContaTeto: o.ContaTeto, ContaOrdem: o.ContaOrdem}
 }
 
 func (s *servidor) ocorrencias(w http.ResponseWriter, r *http.Request) {
@@ -298,11 +299,12 @@ type ContaJSON struct {
 	Tags          string `json:"tags"`
 	Observacoes   string `json:"observacoes"`
 	TetoCentavos  *int64 `json:"teto_centavos"`
+	Ordem         int    `json:"ordem"`
 }
 
 // ContaParaJSON converte a conta do banco.
 func ContaParaJSON(c banco.Conta) ContaJSON {
-	return ContaJSON{c.ID, c.Nome, c.ContaHledger, c.DiaVencimento, c.DiaAlvo, c.Ativa, c.Tags, c.Observacoes, c.TetoCentavos}
+	return ContaJSON{c.ID, c.Nome, c.ContaHledger, c.DiaVencimento, c.DiaAlvo, c.Ativa, c.Tags, c.Observacoes, c.TetoCentavos, c.Ordem}
 }
 
 func (s *servidor) criarOcorrencia(w http.ResponseWriter, r *http.Request) {

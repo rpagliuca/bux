@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { api, centavos, mesAtual, nomeMes, somarMes, STATUS, type Ocorrencia } from "./api"
+import { api, centavos, mesAtual, nomeMes, somarMes, STATUS, type Conta, type Ocorrencia } from "./api"
 import { EditarOcorrencia, LancarConta } from "./Edicao"
 
 // Cor de fundo por status (como a planilha): só o estado tem cor.
@@ -21,7 +21,10 @@ export default function Grade() {
   const [lancar, setLancar] = useState<{ mes: string; contaId: number } | null>(null)
   const [erro, setErro] = useState("")
   const inicio = somarMes(fim, -n + 1)
-  const meses = useMemo(() => Array.from({ length: n }, (_, i) => somarMes(inicio, i)), [inicio, n])
+  // Mais recente à esquerda (como a planilha): o mês atual fica à vista e o passado vai para o scroll.
+  const meses = useMemo(() => Array.from({ length: n }, (_, i) => somarMes(fim, -i)), [fim, n])
+  const [contas, setContas] = useState<Map<number, Conta>>(new Map())
+  useEffect(() => { api.contas().then((l) => setContas(new Map(l.map((c) => [c.id, c])))).catch(() => {}) }, [])
 
   const carregar = useCallback(() => {
     api.ocorrencias({ de: inicio, ate: fim }).then(setLista).catch((e) => setErro(String(e)))
@@ -38,8 +41,13 @@ export default function Grade() {
     return [...por.entries()]
       .filter(([conta, m]) => (!b || conta.toLowerCase().includes(b)) && (!soComAPagar || [...m.values()].some((o) => o.status === "a_pagar")))
       .filter(([, m]) => [...m.values()].some((o) => o.status !== "cancelado"))
-      .sort((a, b) => a[0].localeCompare(b[0]))
-  }, [lista, busca, soComAPagar])
+      .sort((a, b) => {
+        // Como a planilha: pela data alvo, depois vencimento, depois a ordem interna da conta.
+        const ca = contas.get([...a[1].values()][0].conta_id), cb = contas.get([...b[1].values()][0].conta_id)
+        const alvo = (c?: Conta) => c?.dia_alvo ?? c?.dia_vencimento ?? 99
+        return alvo(ca) - alvo(cb) || (ca?.dia_vencimento ?? 99) - (cb?.dia_vencimento ?? 99) || (ca?.ordem ?? 0) - (cb?.ordem ?? 0) || a[0].localeCompare(b[0])
+      })
+  }, [lista, busca, soComAPagar, contas])
 
   function baixarCSV() {
     const q = (v: string) => `"${v.replace(/"/g, '""')}"`
@@ -61,9 +69,9 @@ export default function Grade() {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <button className="btn" onClick={() => setFim(somarMes(fim, -n))}>←</button>
-        <span className="text-sm">{nomeMes(inicio)} a {nomeMes(fim)}</span>
-        <button className="btn" onClick={() => setFim(somarMes(fim, n))}>→</button>
+        <button className="btn" onClick={() => setFim(somarMes(fim, n))} title="Meses mais novos">←</button>
+        <span className="text-sm">{nomeMes(fim)} a {nomeMes(inicio)}</span>
+        <button className="btn" onClick={() => setFim(somarMes(fim, -n))} title="Meses mais antigos">→</button>
         <button className="btn" onClick={() => setFim(somarMes(mesAtual(), 1))}>Hoje</button>
         <select className="campo !w-32" value={n} onChange={(e) => setN(Number(e.target.value))}>
           {[6, 12, 18, 24].map((x) => <option key={x} value={x}>{x} meses</option>)}
@@ -81,7 +89,8 @@ export default function Grade() {
           <thead className="sticky top-0 z-10 bg-zinc-100 dark:bg-zinc-900">
             <tr>
               <th className="sticky left-0 bg-zinc-100 px-2 py-1.5 text-left dark:bg-zinc-900">Conta</th>
-              {meses.map((m) => <th key={m} className={`px-2 py-1.5 text-right font-medium ${m === mesAtual() ? "underline" : ""}`}>{nomeMes(m).replace(" de ", "/")}</th>)}
+              <th className="px-2 py-1.5 text-right font-medium" title="Dia alvo / dia de vencimento">Dia</th>
+              {meses.map((m) => <th key={m} className={`px-2 py-1.5 text-right font-medium ${m === mesAtual() ? "bg-amber-200 dark:bg-amber-800" : ""}`}>{nomeMes(m).replace(" de ", "/")}</th>)}
               <th className="px-2 py-1.5 text-right font-medium" title="Média dos meses com valor no período">Média</th>
               <th className="px-2 py-1.5 text-right font-medium" title="Soma do período, sem pago por terceiro, sem consumo e cancelado">Total</th>
             </tr>
@@ -90,6 +99,7 @@ export default function Grade() {
             {linhas.map(([conta, m]) => (
               <tr key={conta} className="border-t border-zinc-200 dark:border-zinc-800">
                 <td className="sticky left-0 max-w-56 truncate bg-white px-2 py-1 dark:bg-zinc-950" title={conta}>{conta}</td>
+                {(() => { const c = contas.get([...m.values()][0].conta_id); return <td className="num whitespace-nowrap px-2 py-1 text-right text-zinc-500">{c?.dia_alvo ?? "–"}/{c?.dia_vencimento ?? "–"}</td> })()}
                 {meses.map((c) => {
                   const o = m.get(c)
                   return (
@@ -114,6 +124,7 @@ export default function Grade() {
           <tfoot className="sticky bottom-0 bg-zinc-100 font-medium dark:bg-zinc-900">
             <tr>
               <td className="sticky left-0 bg-zinc-100 px-2 py-1.5 dark:bg-zinc-900" title="Sem pago por terceiro, sem consumo e cancelado">Total seu</td>
+              <td></td>
               {meses.map((c) => <td key={c} className="num whitespace-nowrap px-2 py-1.5 text-right">{centavos(total(c)).replace("R$", "").trim()}</td>)}
               <td className="num whitespace-nowrap px-2 py-1.5 text-right">{centavos(Math.round(meses.reduce((t, c) => t + total(c), 0) / meses.length)).replace("R$", "").trim()}</td>
               <td className="num whitespace-nowrap px-2 py-1.5 text-right">{centavos(meses.reduce((t, c) => t + total(c), 0)).replace("R$", "").trim()}</td>

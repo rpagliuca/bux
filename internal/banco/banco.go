@@ -123,6 +123,7 @@ type Ocorrencia struct {
 	ContaHledger     string
 	ContaTags        string
 	ContaTeto        *int64
+	ContaOrdem       int
 	Competencia      string
 	Vencimento       *time.Time
 	DataAlvo         *time.Time
@@ -214,7 +215,7 @@ type Filtro struct {
 
 // Ocorrencias lista ocorrências em ordem de competência e de conta.
 func (b *Banco) Ocorrencias(f Filtro) ([]Ocorrencia, error) {
-	q := `SELECT o.id, o.conta_id, c.nome, c.conta_hledger, c.tags, c.teto_centavos, o.competencia, o.vencimento, o.data_alvo,
+	q := `SELECT o.id, o.conta_id, c.nome, c.conta_hledger, c.tags, c.teto_centavos, c.ordem, o.competencia, o.vencimento, o.data_alvo,
 			o.valor_centavos, o.status, o.pagador, o.contrapartida, o.situacao_original, o.pago_em, o.origem, o.observacao
 		FROM ocorrencias o JOIN contas c ON c.id = o.conta_id WHERE 1=1`
 	var args []any
@@ -251,7 +252,7 @@ func (b *Banco) Ocorrencias(f Filtro) ([]Ocorrencia, error) {
 		var o Ocorrencia
 		var venc, alvo, pago sql.NullString
 		var valor sql.NullInt64
-		if err := rows.Scan(&o.ID, &o.ContaID, &o.ContaNome, &o.ContaHledger, &o.ContaTags, &o.ContaTeto, &o.Competencia, &venc, &alvo,
+		if err := rows.Scan(&o.ID, &o.ContaID, &o.ContaNome, &o.ContaHledger, &o.ContaTags, &o.ContaTeto, &o.ContaOrdem, &o.Competencia, &venc, &alvo,
 			&valor, &o.Status, &o.Pagador, &o.Contrapartida, &o.SituacaoOriginal, &pago, &o.Origem, &o.Observacao); err != nil {
 			return nil, err
 		}

@@ -54,7 +54,7 @@ export default function Agenda() {
       && (!filtroStatus || o.status === filtroStatus)
       && (!b || `${o.conta} ${o.conta_hledger} ${o.observacao} ${o.pagador}`.toLowerCase().includes(b)))
     // Ordem escolhida (nunca pelo status): mudar o status não move a linha.
-    const porData = (a: Ocorrencia, b: Ocorrencia) => (prazo(a) ?? "9").localeCompare(prazo(b) ?? "9") || (a.vencimento ?? "9").localeCompare(b.vencimento ?? "9") || a.conta.localeCompare(b.conta) || a.id - b.id
+    const porData = (a: Ocorrencia, b: Ocorrencia) => (prazo(a) ?? "9").localeCompare(prazo(b) ?? "9") || (a.vencimento ?? "9").localeCompare(b.vencimento ?? "9") || a.conta_ordem - b.conta_ordem || a.conta.localeCompare(b.conta) || a.id - b.id
     const variacao = (o: Ocorrencia) => { const v = anterior.get(o.conta_id); return v && o.valor_centavos != null ? Math.abs(o.valor_centavos - v) / v : -1 }
     const cmp: Record<typeof ordem, (a: Ocorrencia, b: Ocorrencia) => number> = {
       data: porData,
@@ -97,6 +97,19 @@ export default function Agenda() {
     setOcupado(false)
     if (falhas.length) setErro(falhas.join(" · "))
     else setSel(new Set())
+  }
+
+  // Troca a ordem interna com a vizinha de mesma data alvo e vencimento (vale para os próximos meses).
+  const mesmoDia = (a?: Ocorrencia, b?: Ocorrencia) => !!a && !!b && prazo(a) === prazo(b) && a.vencimento === b.vencimento
+  async function mover(i: number, d: -1 | 1) {
+    const a = visiveis[i], b = visiveis[i + d]
+    if (!mesmoDia(a, b)) return
+    const [oa, ob] = a.conta_ordem === b.conta_ordem ? [b.conta_ordem + d, a.conta_ordem] : [b.conta_ordem, a.conta_ordem]
+    try {
+      await api.alterarConta(a.conta_id, { ordem: oa })
+      await api.alterarConta(b.conta_id, { ordem: ob })
+      carregar()
+    } catch (e) { setErro(String(e)) }
   }
 
   return (
@@ -168,7 +181,7 @@ export default function Agenda() {
             </tr>
           </thead>
           <tbody>
-            {visiveis.map((o) => <Linha key={o.id} o={o} atrasada={o.status === "a_pagar" && (prazo(o) ?? "9") < hoje()} alterar={alterar} editar={() => setEditando(o)} selecionada={sel.has(o.id)} marcar={() => marcar(o.id)} anterior={anterior.get(o.conta_id)} />)}
+            {visiveis.map((o, i) => <Linha key={o.id} o={o} mover={ordem === "data" && (mesmoDia(visiveis[i - 1], o) || mesmoDia(o, visiveis[i + 1])) ? (d) => mover(i, d) : undefined} atrasada={o.status === "a_pagar" && (prazo(o) ?? "9") < hoje()} alterar={alterar} editar={() => setEditando(o)} selecionada={sel.has(o.id)} marcar={() => marcar(o.id)} anterior={anterior.get(o.conta_id)} />)}
             {visiveis.length === 0 && (
               <tr><td colSpan={9} className="px-3 py-6 text-center text-zinc-500">Sem ocorrências em {nomeMes(mes)}.</td></tr>
             )}
@@ -194,7 +207,7 @@ function Cartao({ titulo, valor, detalhe, alerta }: { titulo: string; valor: str
   )
 }
 
-function Linha({ o, atrasada, alterar, editar, selecionada, marcar, anterior }: { o: Ocorrencia; atrasada: boolean; alterar: (o: Ocorrencia, alt: Record<string, unknown>) => void; editar: () => void; selecionada: boolean; marcar: () => void; anterior?: number }) {
+function Linha({ o, atrasada, alterar, editar, selecionada, marcar, anterior, mover }: { o: Ocorrencia; mover?: (d: -1 | 1) => void; atrasada: boolean; alterar: (o: Ocorrencia, alt: Record<string, unknown>) => void; editar: () => void; selecionada: boolean; marcar: () => void; anterior?: number }) {
   const [pagando, setPagando] = useState(false)
   const [valor, setValor] = useState("")
   const [data, setData] = useState(hoje())
@@ -219,6 +232,12 @@ function Linha({ o, atrasada, alterar, editar, selecionada, marcar, anterior }: 
       <td className="num px-3 py-1.5 text-zinc-500">{diaMes(o.vencimento)}</td>
       <td className="px-3 py-1.5">
         <button className="text-left underline decoration-zinc-300 underline-offset-2 hover:decoration-zinc-600" onClick={editar}>{o.conta}</button>
+        {mover && (
+          <span className="ml-1 whitespace-nowrap text-xs text-zinc-400">
+            <button className="hover:text-zinc-900 dark:hover:text-zinc-100" title="Subir (entre as contas do mesmo dia; vale para os próximos meses)" onClick={() => mover(-1)}>↑</button>
+            <button className="hover:text-zinc-900 dark:hover:text-zinc-100" title="Descer (entre as contas do mesmo dia; vale para os próximos meses)" onClick={() => mover(1)}>↓</button>
+          </span>
+        )}
         <div className="text-xs text-zinc-500">{o.conta_hledger}</div>
       </td>
       <td className="num px-3 py-1.5 text-right">

@@ -128,6 +128,7 @@ type AlteracaoConta struct {
 	Tags          *string `json:"tags,omitempty"`
 	Observacoes   *string `json:"observacoes,omitempty"`
 	TetoCentavos  *int64  `json:"teto_centavos,omitempty"` // 0 limpa
+	Ordem         *int    `json:"ordem,omitempty"`         // desempate entre contas com a mesma data alvo e vencimento
 }
 
 func contaMudancas(antes, depois banco.Conta) Mudancas {
@@ -157,6 +158,7 @@ func contaMudancas(antes, depois banco.Conta) Mudancas {
 		return *p
 	}
 	cmp("teto_centavos", teto(antes.TetoCentavos), teto(depois.TetoCentavos))
+	cmp("ordem", antes.Ordem, depois.Ordem)
 	return m
 }
 
@@ -234,6 +236,9 @@ func aplicarConta(c *banco.Conta, alt AlteracaoConta) error {
 	}
 	if alt.Tags != nil {
 		c.Tags = strings.TrimSpace(*alt.Tags)
+	}
+	if alt.Ordem != nil {
+		c.Ordem = *alt.Ordem
 	}
 	if alt.Observacoes != nil {
 		c.Observacoes = *alt.Observacoes
