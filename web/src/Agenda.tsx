@@ -274,9 +274,12 @@ function Linha({ o, atrasada, alterar, editar, selecionada, marcar, anterior, mo
         )}
         {pagando && <Pagar o={o} fechar={() => setPagando(false)} pago={(n) => atualizado(n)} />}
       </td>
-      <td className="max-w-56 px-3 py-1.5 text-xs text-zinc-500">
-        <input key={o.observacao} defaultValue={o.observacao} title={o.observacao} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} onBlur={(e) => e.target.value !== o.observacao && alterar(o, { observacao: e.target.value })}
-          className="w-full bg-transparent" placeholder="—" />
+      <td className="min-w-48 max-w-80 px-3 py-1.5 text-xs text-zinc-500">
+        {/* Cresce com o texto (quebra linha); Enter grava, Shift+Enter quebra linha. */}
+        <textarea key={o.observacao} defaultValue={o.observacao} rows={1}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.target as HTMLTextAreaElement).blur() } }}
+          onBlur={(e) => e.target.value !== o.observacao && alterar(o, { observacao: e.target.value })}
+          className="w-full resize-none bg-transparent [field-sizing:content]" placeholder="—" />
       </td>
     </tr>
   )
