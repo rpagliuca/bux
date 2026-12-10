@@ -51,7 +51,7 @@ export default function Agenda() {
 
   const visiveis = useMemo(() => {
     const b = busca.trim().toLowerCase()
-    const l = lista.filter((o) => (mostrarInativas || filtroStatus === "cancelado" || o.status !== "cancelado")
+    const l = lista.filter((o) => (mostrarInativas || !!filtroStatus || !["cancelado", "pago_por_terceiro"].includes(o.status))
       && (!filtroStatus || o.status === filtroStatus)
       && (!b || `${o.conta} ${o.conta_hledger} ${o.observacao} ${o.pagador}`.toLowerCase().includes(b)))
     // Ordem escolhida (nunca pelo status): mudar o status não move a linha.
@@ -129,7 +129,7 @@ export default function Agenda() {
           {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.rotulo} ({lista.filter((o) => o.status === k).length})</option>)}
         </select>
         <label className="ml-auto flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={mostrarInativas} onChange={(e) => setMostrarInativas(e.target.checked)} /> mostrar canceladas
+          <input type="checkbox" checked={mostrarInativas} onChange={(e) => setMostrarInativas(e.target.checked)} /> mostrar canceladas e pagas por outra pessoa
         </label>
       </div>
 
