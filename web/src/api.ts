@@ -33,6 +33,7 @@ export type Conta = {
   teto_centavos: number | null
   ordem: number
   modelo: string
+  pagador: string
 }
 
 export type Series = { periodos: string[]; series: { conta: string; valores: number[]; total: number }[] | null }

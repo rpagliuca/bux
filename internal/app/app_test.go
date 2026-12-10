@@ -31,6 +31,7 @@ func TestGerarMesEPagar(t *testing.T) {
 	luz, _ := a.Banco.SalvarConta(banco.Conta{Nome: "Luz", ContaHledger: "despesas:casa:luz", DiaVencimento: p(31), DiaAlvo: p(25), Ativa: true})
 	escola, _ := a.Banco.SalvarConta(banco.Conta{Nome: "Escola", ContaHledger: "despesas:escola", DiaAlvo: p(5), Ativa: true})
 	a.Banco.SalvarConta(banco.Conta{Nome: "Antiga", Ativa: false})
+	a.Banco.DB().Exec(`UPDATE contas SET pagador = 'Fulana' WHERE id = ?`, escola) // quem paga vem da conta
 	a.Banco.SalvarOcorrencia(banco.Ocorrencia{ContaID: luz, Competencia: "2026-01", Status: "pago", ValorCentavos: p(int64(12345)), Contrapartida: "ativos:x"})
 	a.Banco.SalvarOcorrencia(banco.Ocorrencia{ContaID: escola, Competencia: "2026-01", Status: "pago_por_terceiro", Pagador: "Fulana"})
 

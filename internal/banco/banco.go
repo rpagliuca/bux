@@ -83,6 +83,11 @@ func Abrir(caminho string) (*Banco, error) {
 	}
 	// estado: a versão completa do objeto depois da operação (para "restaurar esta versão").
 	// modelo: como lançar a conta no hledger ao pagar; lancamentos: o lançamento escolhido ao pagar.
+	// pagador: quem paga a conta quando não é o dono (os meses novos já nascem com ele).
+	if err := b.colunaNova("contas", "pagador", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err := b.colunaNova("contas", "modelo", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		db.Close()
 		return nil, err
@@ -119,6 +124,7 @@ type Conta struct {
 	DiaAlvo       *int
 	Ativa         bool
 	Ordem         int
+	Pagador       string // quem paga quando não é o dono; vazio = o dono
 	Modelo        string // JSON [{conta, parte}]: parte "100%", "-40%", "R$ 10,00" ou "" (o resto)
 	Observacoes   string
 	Tags          string
@@ -281,7 +287,7 @@ func (b *Banco) Ocorrencias(f Filtro) ([]Ocorrencia, error) {
 
 // Contas lista as contas em ordem.
 func (b *Banco) Contas() ([]Conta, error) {
-	rows, err := b.db.Query(`SELECT id, nome, conta_hledger, dia_vencimento, dia_alvo, ativa, ordem, observacoes, tags, teto_centavos, modelo
+	rows, err := b.db.Query(`SELECT id, nome, conta_hledger, dia_vencimento, dia_alvo, ativa, ordem, observacoes, tags, teto_centavos, modelo, pagador
 		FROM contas ORDER BY ordem, nome`)
 	if err != nil {
 		return nil, err
@@ -291,7 +297,7 @@ func (b *Banco) Contas() ([]Conta, error) {
 	for rows.Next() {
 		var c Conta
 		var venc, alvo sql.NullInt64
-		if err := rows.Scan(&c.ID, &c.Nome, &c.ContaHledger, &venc, &alvo, &c.Ativa, &c.Ordem, &c.Observacoes, &c.Tags, &c.TetoCentavos, &c.Modelo); err != nil {
+		if err := rows.Scan(&c.ID, &c.Nome, &c.ContaHledger, &venc, &alvo, &c.Ativa, &c.Ordem, &c.Observacoes, &c.Tags, &c.TetoCentavos, &c.Modelo, &c.Pagador); err != nil {
 			return nil, err
 		}
 		if venc.Valid {
@@ -499,9 +505,9 @@ func (b *Banco) CriarConta(c Conta) (int64, error) {
 			return 0, err
 		}
 	}
-	err = b.db.QueryRow(`INSERT INTO contas (id, nome, conta_hledger, dia_vencimento, dia_alvo, ativa, ordem, observacoes, tags, teto_centavos, modelo)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-		id, c.Nome, c.ContaHledger, c.DiaVencimento, c.DiaAlvo, c.Ativa, c.Ordem, c.Observacoes, c.Tags, c.TetoCentavos, c.Modelo).Scan(&id)
+	err = b.db.QueryRow(`INSERT INTO contas (id, nome, conta_hledger, dia_vencimento, dia_alvo, ativa, ordem, observacoes, tags, teto_centavos, modelo, pagador)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+		id, c.Nome, c.ContaHledger, c.DiaVencimento, c.DiaAlvo, c.Ativa, c.Ordem, c.Observacoes, c.Tags, c.TetoCentavos, c.Modelo, c.Pagador).Scan(&id)
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		return 0, fmt.Errorf("já existe uma conta chamada %q", c.Nome)
 	}
@@ -510,8 +516,8 @@ func (b *Banco) CriarConta(c Conta) (int64, error) {
 
 // AtualizarConta grava todos os campos da conta de mesmo id.
 func (b *Banco) AtualizarConta(c Conta) error {
-	r, err := b.db.Exec(`UPDATE contas SET nome=?, conta_hledger=?, dia_vencimento=?, dia_alvo=?, ativa=?, ordem=?, observacoes=?, tags=?, teto_centavos=?, modelo=? WHERE id=?`,
-		c.Nome, c.ContaHledger, c.DiaVencimento, c.DiaAlvo, c.Ativa, c.Ordem, c.Observacoes, c.Tags, c.TetoCentavos, c.Modelo, c.ID)
+	r, err := b.db.Exec(`UPDATE contas SET nome=?, conta_hledger=?, dia_vencimento=?, dia_alvo=?, ativa=?, ordem=?, observacoes=?, tags=?, teto_centavos=?, modelo=?, pagador=? WHERE id=?`,
+		c.Nome, c.ContaHledger, c.DiaVencimento, c.DiaAlvo, c.Ativa, c.Ordem, c.Observacoes, c.Tags, c.TetoCentavos, c.Modelo, c.Pagador, c.ID)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return fmt.Errorf("já existe uma conta chamada %q", c.Nome)

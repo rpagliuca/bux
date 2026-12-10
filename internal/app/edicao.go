@@ -64,6 +64,9 @@ func (a *App) CriarOcorrencia(ctx context.Context, n NovaOcorrencia) (o banco.Oc
 			return o, err
 		}
 		o.ContaID, o.ContaNome = c.ID, c.Nome
+		if o.Pagador == "" {
+			o.Pagador = c.Pagador
+		}
 		if existe, err := a.Banco.ExisteOcorrencia(c.ID, n.Competencia); err != nil {
 			return o, err
 		} else if existe {
@@ -80,7 +83,7 @@ func (a *App) CriarOcorrencia(ctx context.Context, n NovaOcorrencia) (o banco.Oc
 		if hl == "" {
 			return o, errors.New("conta nova: informe a conta do hledger (ex.: despesas:casa:sp:luz)")
 		}
-		c := banco.Conta{Nome: strings.TrimSpace(n.NovaConta), ContaHledger: hl, Ativa: n.Recorrente}
+		c := banco.Conta{Nome: strings.TrimSpace(n.NovaConta), ContaHledger: hl, Ativa: n.Recorrente, Pagador: strings.TrimSpace(n.Pagador)}
 		if c.ID, err = a.Banco.CriarConta(c); err != nil {
 			return o, err
 		}
@@ -128,6 +131,7 @@ type AlteracaoConta struct {
 	Tags          *string `json:"tags,omitempty"`
 	Observacoes   *string `json:"observacoes,omitempty"`
 	TetoCentavos  *int64  `json:"teto_centavos,omitempty"` // 0 limpa
+	Pagador       *string `json:"pagador,omitempty"`       // quem paga quando não é você; "" = você
 	Modelo        *string `json:"modelo,omitempty"`        // JSON [{conta, parte}]; "" tira
 	Ordem         *int    `json:"ordem,omitempty"`         // desempate entre contas com a mesma data alvo e vencimento
 }
@@ -161,6 +165,7 @@ func contaMudancas(antes, depois banco.Conta) Mudancas {
 	cmp("teto_centavos", teto(antes.TetoCentavos), teto(depois.TetoCentavos))
 	cmp("ordem", antes.Ordem, depois.Ordem)
 	cmp("modelo", antes.Modelo, depois.Modelo)
+	cmp("pagador", antes.Pagador, depois.Pagador)
 	return m
 }
 
@@ -241,6 +246,12 @@ func aplicarConta(c *banco.Conta, alt AlteracaoConta) error {
 	}
 	if alt.Ordem != nil {
 		c.Ordem = *alt.Ordem
+	}
+	if alt.Pagador != nil {
+		if err := validarLinha("pagador", *alt.Pagador); err != nil {
+			return err
+		}
+		c.Pagador = strings.TrimSpace(*alt.Pagador)
 	}
 	if alt.Modelo != nil {
 		l, err := lerModelo(*alt.Modelo)

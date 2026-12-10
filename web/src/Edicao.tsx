@@ -75,6 +75,7 @@ export function EditarOcorrencia({ o, fechar, salvo }: { o: Ocorrencia; fechar: 
             </select>
           </label>
           <label><span className="rotulo">Valor (R$)</span><input className="campo num" value={f.valor} onChange={muda("valor")} placeholder="0,00" /></label>
+          <label title="Quem paga quando não é você; numa conta nova, vale também para os próximos meses"><span className="rotulo">Quem paga (vazio = você)</span><input className="campo" value={f.pagador} onChange={muda("pagador")} placeholder="você" /></label>
           {CAMPOS.map(([k, r]) => (
             <label key={k}><span className="rotulo">{r}</span><input type="date" className="campo" value={f[k as keyof typeof f]} onChange={muda(k as keyof typeof f)} /></label>
           ))}
@@ -112,7 +113,7 @@ export function EditarOcorrencia({ o, fechar, salvo }: { o: Ocorrencia; fechar: 
 export function LancarConta({ mes, contaId, existentes, fechar, criado }: { mes: string; contaId?: number; existentes: Set<number>; fechar: () => void; criado: (o: Ocorrencia) => void }) {
   const [contas, setContas] = useState<Conta[]>([])
   const [modo, setModo] = useState<"existente" | "nova">("existente")
-  const [f, setF] = useState({ conta_id: "", nova_conta: "", conta_hledger: "", recorrente: false, vencimento: "", data_alvo: "", valor: "", status: "a_pagar", observacao: "" })
+  const [f, setF] = useState({ conta_id: "", nova_conta: "", conta_hledger: "", recorrente: false, vencimento: "", data_alvo: "", valor: "", status: "a_pagar", observacao: "", pagador: "" })
   const [erro, setErro] = useState("")
   useEffect(() => { api.contas().then(setContas).catch((e) => setErro(String(e))) }, [])
   // Vindo da grade, a conta já vem escolhida (com os dias dela).
@@ -124,13 +125,13 @@ export function LancarConta({ mes, contaId, existentes, fechar, criado }: { mes:
   function escolher(id: string) {
     const c = contas.find((x) => String(x.id) === id)
     const dia = (d: number | null) => (d ? `${mes}-${String(Math.min(d, 28)).padStart(2, "0")}` : "")
-    setF({ ...f, conta_id: id, vencimento: c ? dia(c.dia_vencimento) : "", data_alvo: c ? dia(c.dia_alvo) : "" })
+    setF({ ...f, conta_id: id, vencimento: c ? dia(c.dia_vencimento) : "", data_alvo: c ? dia(c.dia_alvo) : "", pagador: c?.pagador ?? "" })
   }
   async function lancar() {
     setErro("")
     const v = f.valor.trim() === "" ? undefined : lerValor(f.valor)
     if (v === null) return setErro("valor inválido")
-    const n: Record<string, unknown> = { competencia: mes, vencimento: f.vencimento, data_alvo: f.data_alvo, status: f.status, observacao: f.observacao, valor_centavos: v }
+    const n: Record<string, unknown> = { competencia: mes, vencimento: f.vencimento, data_alvo: f.data_alvo, status: f.status, observacao: f.observacao, valor_centavos: v, pagador: f.pagador }
     if (modo === "existente") n.conta_id = Number(f.conta_id)
     else Object.assign(n, { nova_conta: f.nova_conta, conta_hledger: f.conta_hledger, recorrente: f.recorrente })
     try {

@@ -253,7 +253,8 @@ func (a *App) GerarMes(ctx context.Context, competencia string) (criadas []banco
 		if !c.Ativa || tem[c.ID] {
 			continue
 		}
-		o := banco.Ocorrencia{ContaID: c.ID, Competencia: competencia, Status: banco.StatusAPagar, Origem: "bux",
+		// Quem paga vem da conta: fica a pagar, para lembrar a pessoa e marcar quando ela pagar.
+		o := banco.Ocorrencia{ContaID: c.ID, Competencia: competencia, Status: banco.StatusAPagar, Origem: "bux", Pagador: c.Pagador,
 			Vencimento: diaNoMes(ini, c.DiaVencimento), DataAlvo: diaNoMes(ini, c.DiaAlvo), ValorCentavos: ultimo[c.ID]}
 		if o.ValorCentavos != nil {
 			o.Observacao = "valor estimado (mediana dos últimos 3 meses)"
@@ -261,13 +262,8 @@ func (a *App) GerarMes(ctx context.Context, competencia string) (criadas []banco
 		// Situações que se repetem de um mês para o outro.
 		if ant, ok := anterior[c.ID]; ok {
 			switch ant.Status {
-			case banco.StatusPagoPorTerceiro, banco.StatusPrevisao, banco.StatusEmCancelamento, banco.StatusEmContratacao:
-				o.Status, o.Pagador = ant.Status, ant.Pagador
-			}
-			// Paga por outra pessoa no mês passado: no mês novo fica a pagar, com quem paga, para lembrar
-			// a pessoa e marcar quando ela pagar (status pago por terceiro).
-			if o.Status == banco.StatusPagoPorTerceiro {
-				o.Status = banco.StatusAPagar
+			case banco.StatusPrevisao, banco.StatusEmCancelamento, banco.StatusEmContratacao:
+				o.Status = ant.Status
 			}
 		}
 		id, err := a.Banco.SalvarOcorrencia(o)

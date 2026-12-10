@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import { api, centavos, lerValor, type Conta } from "./api"
 import { ContasHledger } from "./Edicao"
 
-type Campo = "nome" | "conta_hledger" | "tags" | "dia_vencimento" | "dia_alvo" | "observacoes" | "ordem"
+type Campo = "nome" | "conta_hledger" | "tags" | "dia_vencimento" | "dia_alvo" | "observacoes" | "ordem" | "pagador"
 
 export default function Contas() {
   const [contas, setContas] = useState<Conta[]>([])
@@ -51,7 +51,7 @@ export default function Contas() {
       <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
         <table className="w-full text-sm">
           <thead className="bg-zinc-100 text-left text-xs uppercase text-zinc-500 dark:bg-zinc-900">
-            <tr><th className="px-3 py-2">Conta</th><th className="px-3 py-2">hledger</th><th className="px-3 py-2">Tags</th><th className="px-3 py-2 w-16">Vcto</th><th className="px-3 py-2 w-16">Alvo</th><th className="px-3 py-2 w-16" title="Desempate entre contas com a mesma data alvo e vencimento (menor primeiro); também pelas setas ↑↓ da Agenda">Ordem</th><th className="px-3 py-2" title="Teto mensal: acima dele a agenda e a grade avisam">Teto</th><th className="px-3 py-2">Obs.</th><th className="px-3 py-2">Ativa</th><th></th></tr>
+            <tr><th className="px-3 py-2">Conta</th><th className="px-3 py-2">hledger</th><th className="px-3 py-2">Tags</th><th className="px-3 py-2 w-16">Vcto</th><th className="px-3 py-2 w-16">Alvo</th><th className="px-3 py-2 w-16" title="Desempate entre contas com a mesma data alvo e vencimento (menor primeiro); também pelas setas ↑↓ da Agenda">Ordem</th><th className="px-3 py-2" title="Teto mensal: acima dele a agenda e a grade avisam">Teto</th><th className="px-3 py-2" title="Quem paga quando não é você: os meses novos nascem a pagar com o nome, e a Agenda mostra o botão “fulana pagou”">Quem paga</th><th className="px-3 py-2">Obs.</th><th className="px-3 py-2">Ativa</th><th></th></tr>
           </thead>
           <tbody>
             {visiveis.map((c) => (
@@ -73,6 +73,7 @@ export default function Contas() {
                     }}
                     className="num w-24 rounded border border-transparent bg-transparent px-1 py-0.5 hover:border-zinc-300 focus:border-zinc-300 dark:hover:border-zinc-700" />
                 </td>
+                <td className="px-2 py-1">{campo(c, "pagador", "text-xs w-24")}</td>
                 <td className="px-2 py-1">{campo(c, "observacoes", "text-xs")}</td>
                 <td className="px-3 py-1"><input type="checkbox" checked={c.ativa} onChange={() => alterar(c, { ativa: !c.ativa })} /></td>
                 <td className="px-2 py-1">
@@ -93,7 +94,7 @@ export default function Contas() {
 }
 
 function NovaConta({ fechar, criada }: { fechar: () => void; criada: (c: Conta) => void }) {
-  const [f, setF] = useState({ nome: "", conta_hledger: "", dia_vencimento: "", dia_alvo: "", tags: "", observacoes: "" })
+  const [f, setF] = useState({ nome: "", conta_hledger: "", dia_vencimento: "", dia_alvo: "", tags: "", observacoes: "", pagador: "" })
   const [erro, setErro] = useState("")
   const muda = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value })
   async function criar() {
@@ -110,6 +111,7 @@ function NovaConta({ fechar, criada }: { fechar: () => void; criada: (c: Conta) 
       <label><span className="rotulo">Dia do vencimento</span><input className="campo num" value={f.dia_vencimento} onChange={muda("dia_vencimento")} /></label>
       <label><span className="rotulo">Dia alvo</span><input className="campo num" value={f.dia_alvo} onChange={muda("dia_alvo")} /></label>
       <label className="col-span-2"><span className="rotulo">Tags do hledger</span><input className="campo font-mono" value={f.tags} onChange={muda("tags")} placeholder="imovel:centro" /></label>
+      <label className="col-span-2"><span className="rotulo">Quem paga (vazio = você)</span><input className="campo" value={f.pagador} onChange={muda("pagador")} placeholder="você" /></label>
       <label className="col-span-2"><span className="rotulo">Observações</span><input className="campo" value={f.observacoes} onChange={muda("observacoes")} /></label>
       <div className="col-span-2 flex items-end gap-2">
         <button className="btn !bg-zinc-900 !text-white dark:!bg-zinc-100 dark:!text-zinc-900" onClick={criar}>Criar</button>

@@ -304,11 +304,12 @@ type ContaJSON struct {
 	TetoCentavos  *int64 `json:"teto_centavos"`
 	Ordem         int    `json:"ordem"`
 	Modelo        string `json:"modelo"`
+	Pagador       string `json:"pagador"`
 }
 
 // ContaParaJSON converte a conta do banco.
 func ContaParaJSON(c banco.Conta) ContaJSON {
-	return ContaJSON{c.ID, c.Nome, c.ContaHledger, c.DiaVencimento, c.DiaAlvo, c.Ativa, c.Tags, c.Observacoes, c.TetoCentavos, c.Ordem, c.Modelo}
+	return ContaJSON{c.ID, c.Nome, c.ContaHledger, c.DiaVencimento, c.DiaAlvo, c.Ativa, c.Tags, c.Observacoes, c.TetoCentavos, c.Ordem, c.Modelo, c.Pagador}
 }
 
 func (s *servidor) criarOcorrencia(w http.ResponseWriter, r *http.Request) {
