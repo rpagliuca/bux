@@ -498,6 +498,9 @@ func (a *App) camposAtuais(ref string) (map[string]any, error) {
 	return camposConta(c), nil
 }
 
+// prefixoAntesDaVolta abre o detalhe de voltar_ao_ponto com o evento a que voltar para revertê-la.
+const prefixoAntesDaVolta = "reverter: voltar ao evento "
+
 // Plano é o que voltar ao ponto faz (ou faria, na simulação).
 type Plano struct {
 	Evento    int64     `json:"evento"`    // volta ao estado logo depois deste evento (0 = antes de tudo)
@@ -610,10 +613,16 @@ func (a *App) VoltarAoPonto(ctx context.Context, eventoID int64, simular bool) (
 	if len(p.Bloqueios) > 0 {
 		return p, fmt.Errorf("não dá para voltar a esse ponto: %s", strings.Join(p.Bloqueios, "; "))
 	}
+	// O último evento antes desta volta: voltar a ele reverte a volta (é o "reverter esta volta").
+	var antesDaVolta int64
+	if l, err := a.Banco.Historico(banco.FiltroHistorico{Limite: 1}); err == nil && len(l) > 0 {
+		antesDaVolta = l[0].ID
+	}
+	ctxVolta := ctx
 	defer func() {
 		resumo, _ := json.Marshal(p.Itens)
-		a.Registrar(ctx, "voltar_ao_ponto", fmt.Sprintf("tudo como no evento %d", eventoID), fmt.Sprintf("ponto:%d", eventoID), nil,
-			fmt.Sprintf("%d mudança(s): %s", len(p.Itens), resumo), err)
+		a.Registrar(ctxVolta, "voltar_ao_ponto", fmt.Sprintf("tudo como no evento %d", eventoID), fmt.Sprintf("ponto:%d", eventoID), nil,
+			fmt.Sprintf("%s%d\n%d mudança(s): %s", prefixoAntesDaVolta, antesDaVolta, len(p.Itens), resumo), err)
 	}()
 	ctx = comMotivo(ctx, fmt.Sprintf("voltou tudo ao ponto do evento %d", eventoID))
 	for _, x := range pares {

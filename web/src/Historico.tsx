@@ -51,9 +51,15 @@ function motivo(d: string) {
 function semMotivo(e: Evento) {
   let d = motivo(e.detalhe) ? e.detalhe.split("\n").slice(1).join("\n") : e.detalhe
   d = d.replace(/(^|\n)estado: .*/s, "")
-  if (e.operacao === "voltar_ao_ponto") d = d.replace(/: \[.*$/s, "")
+  if (e.operacao === "voltar_ao_ponto") d = d.replace(/^reverter: voltar ao evento \d+\n?/, "").replace(/: \[.*$/s, "")
   if (["alterar_ocorrencia", "criar_ocorrencia"].includes(e.operacao)) d = d.replace(/(^|\n)pedido: .*/s, "")
   return d.trim()
+}
+
+// Para reverter uma volta: o evento logo antes dela.
+function antesDaVolta(e: Evento): number | null {
+  const m = /^reverter: voltar ao evento (\d+)/.exec(e.detalhe)
+  return e.operacao === "voltar_ao_ponto" && !e.erro && m ? Number(m[1]) : null
 }
 
 // Datetime-local de agora menos n minutos.
@@ -100,7 +106,7 @@ export default function Historico() {
     if (!plano) return
     try {
       const p = await api.voltarAoPonto(plano.alvo, false)
-      setAviso(`Pronto: ${p.itens.length} mudança(s). Para reverter, volte ao ponto de antes desta operação.`)
+      setAviso(`Pronto: ${p.itens.length} mudança(s). Se precisar, use “Reverter esta volta” na linha nova do histórico.`)
       setPlano(null)
       carregar()
     } catch (x) { setErro(String(x)) }
@@ -125,7 +131,7 @@ export default function Historico() {
           <button key={n} className="btn !text-xs" onClick={() => setMomento(haMinutos(n))}>{n < 60 ? `${n} min atrás` : n === 60 ? "1 h atrás" : "ontem"}</button>
         ))}
         <button className="btn" onClick={() => verPonto({ quando: new Date(momento).toISOString() })}>Ver o que muda</button>
-        <span className="text-xs text-zinc-500">Desfaz, como operações novas, tudo o que mudou depois desse momento (versão global). Também em cada linha: “voltar tudo a este ponto”.</span>
+        <span className="text-xs text-zinc-500">Tudo o que mudou depois desse momento volta como estava. Cada mudança entra no histórico como ação nova, e a volta inteira pode ser revertida.</span>
       </div>
       {plano && (
         <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm dark:border-amber-800 dark:bg-amber-950/40">
@@ -184,6 +190,9 @@ export default function Historico() {
                     <div className="mt-1 flex gap-1">
                       {umObjeto(e) && (
                         <button className="btn !text-xs" title="Versão de objeto: põe só este objeto como estava logo depois desta operação" onClick={() => restaurar(e)}>Restaurar esta versão</button>
+                      )}
+                      {antesDaVolta(e) != null && (
+                        <button className="btn !text-xs" title="Põe tudo como estava antes desta volta (também é uma ação nova, que pode ser revertida)" onClick={() => verPonto({ evento: antesDaVolta(e)! })}>Reverter esta volta</button>
                       )}
                       <button className="btn !text-xs" title="Versão global: põe tudo como estava logo depois desta operação" onClick={() => verPonto({ evento: e.id })}>Voltar tudo a este ponto</button>
                     </div>

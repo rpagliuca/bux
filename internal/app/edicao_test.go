@@ -140,7 +140,11 @@ func TestVoltarAoPonto(t *testing.T) {
 	if pl, _ := a.VoltarAoPonto(eu, ponto, true); len(pl.Itens) != 0 {
 		t.Errorf("segunda vez: %+v", pl.Itens)
 	}
-	// E voltar ao ponto de antes da volta reverte a volta.
+	// Reverter a volta: voltar ao evento guardado no detalhe dela.
+	volta, _ := a.Historico(banco.FiltroHistorico{Limite: 1})
+	if !strings.HasPrefix(volta[0].Detalhe, prefixoAntesDaVolta+strconv.FormatInt(errados, 10)) {
+		t.Errorf("detalhe da volta: %q", volta[0].Detalhe[:40])
+	}
 	if _, err := a.VoltarAoPonto(eu, errados, false); err != nil {
 		t.Fatal(err)
 	}
