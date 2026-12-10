@@ -3,6 +3,7 @@ import { useEffect, useState } from "react"
 import Agenda from "./Agenda"
 import Conciliacao from "./Conciliacao"
 import Contas from "./Contas"
+import Historico from "./Historico"
 import Painel from "./Painel"
 import Relatorios from "./Relatorios"
 
@@ -12,6 +13,7 @@ const ABAS = [
   { id: "relatorios", rotulo: "Relatórios" },
   { id: "conciliacao", rotulo: "Conciliação" },
   { id: "contas", rotulo: "Contas" },
+  { id: "historico", rotulo: "Histórico" },
 ] as const
 type Aba = (typeof ABAS)[number]["id"]
 
@@ -45,6 +47,7 @@ export default function App() {
       {aba === "relatorios" && <Relatorios />}
       {aba === "conciliacao" && <Conciliacao />}
       {aba === "contas" && <Contas />}
+      {aba === "historico" && <Historico />}
     </div>
   )
 }

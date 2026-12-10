@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { api, centavos, lerValor, mesAtual, nomeMes, somarMes, STATUS, type Ocorrencia } from "./api"
 
-const ORDEM = ["a_pagar", "em_contratacao", "em_cancelamento", "desconhecido", "previsao", "pago", "pago_por_terceiro", "sem_consumo", "cancelado"]
 const hoje = () => new Date().toISOString().slice(0, 10)
 const prazo = (o: Ocorrencia) => o.data_alvo ?? o.vencimento
 const diaMes = (d: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : "–")
@@ -19,7 +18,8 @@ export default function Agenda() {
 
   const visiveis = useMemo(() => {
     const l = mostrarInativas ? lista : lista.filter((o) => o.status !== "cancelado")
-    return [...l].sort((a, b) => ORDEM.indexOf(a.status) - ORDEM.indexOf(b.status) || (prazo(a) ?? "9").localeCompare(prazo(b) ?? "9") || a.conta.localeCompare(b.conta))
+    // Ordem fixa por data e nome: mudar o status não move a linha.
+    return [...l].sort((a, b) => (prazo(a) ?? "9").localeCompare(prazo(b) ?? "9") || (a.vencimento ?? "9").localeCompare(b.vencimento ?? "9") || a.conta.localeCompare(b.conta) || a.id - b.id)
   }, [lista, mostrarInativas])
 
   const soma = (f: (o: Ocorrencia) => boolean) => lista.filter(f).reduce((s, o) => s + (o.valor_centavos ?? 0), 0)
@@ -64,13 +64,13 @@ export default function Agenda() {
           <thead className="bg-zinc-100 text-left text-xs uppercase text-zinc-500 dark:bg-zinc-900">
             <tr>
               <th className="px-3 py-2">Alvo</th><th className="px-3 py-2">Vcto</th><th className="px-3 py-2">Conta</th>
-              <th className="px-3 py-2 text-right">Valor</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Pagamento</th><th className="px-3 py-2">Obs.</th>
+              <th className="px-3 py-2 text-right">Valor</th><th className="px-3 py-2">Status</th><th className="px-3 py-2" title="Quem paga esta conta quando não é você (status Pago por terceiro). Vazio = você.">Quem paga</th><th className="px-3 py-2">Pagamento</th><th className="px-3 py-2">Obs.</th>
             </tr>
           </thead>
           <tbody>
             {visiveis.map((o) => <Linha key={o.id} o={o} atrasada={o.status === "a_pagar" && (prazo(o) ?? "9") < hoje()} alterar={alterar} />)}
             {visiveis.length === 0 && (
-              <tr><td colSpan={7} className="px-3 py-6 text-center text-zinc-500">Sem ocorrências em {nomeMes(mes)}.</td></tr>
+              <tr><td colSpan={8} className="px-3 py-6 text-center text-zinc-500">Sem ocorrências em {nomeMes(mes)}.</td></tr>
             )}
           </tbody>
         </table>
@@ -121,7 +121,13 @@ function Linha({ o, atrasada, alterar }: { o: Ocorrencia; atrasada: boolean; alt
           className={`rounded px-1.5 py-0.5 text-xs ${st.cor}`} title={o.situacao_original ? `Planilha: ${o.situacao_original}` : ""}>
           {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.rotulo}</option>)}
         </select>
-        {o.pagador && <span className="ml-1 text-xs text-zinc-500">{o.pagador}</span>}
+      </td>
+      <td className="px-3 py-1.5">
+        <input key={o.pagador} defaultValue={o.pagador} placeholder="você"
+          title="Quem paga esta conta quando não é você. Enter ou sair do campo grava."
+          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+          onBlur={(e) => e.target.value.trim() !== o.pagador && alterar(o, { pagador: e.target.value.trim() })}
+          className="w-24 rounded border border-transparent bg-transparent px-1 py-0.5 text-xs hover:border-zinc-300 focus:border-zinc-300 dark:hover:border-zinc-700" />
       </td>
       <td className="px-3 py-1.5">
         {pagando ? (

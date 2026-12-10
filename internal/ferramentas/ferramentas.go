@@ -105,7 +105,7 @@ type Pagamento struct {
 	Contrapartida string `json:"contrapartida,omitempty" jsonschema:"conta do hledger de onde saiu o dinheiro, como ativos:banco:nubank"`
 }
 
-func (f *Ferramentas) marcarPago(_ context.Context, _ *mcp.CallToolRequest, in Pagamento) (*mcp.CallToolResult, servidor.OcorrenciaJSON, error) {
+func (f *Ferramentas) marcarPago(ctx context.Context, req *mcp.CallToolRequest, in Pagamento) (*mcp.CallToolResult, servidor.OcorrenciaJSON, error) {
 	pago := banco.StatusPago
 	alt := app.Alteracao{Status: &pago, ValorCentavos: in.ValorCentavos}
 	if in.PagoEm != "" {
@@ -114,7 +114,7 @@ func (f *Ferramentas) marcarPago(_ context.Context, _ *mcp.CallToolRequest, in P
 	if in.Contrapartida != "" {
 		alt.Contrapartida = &in.Contrapartida
 	}
-	o, err := f.a.AlterarOcorrencia(in.ID, alt)
+	o, err := f.a.AlterarOcorrencia(autor(ctx, req), in.ID, alt)
 	return nil, servidor.ParaJSON(o), err
 }
 
@@ -124,8 +124,8 @@ type AlteracaoMCP struct {
 	app.Alteracao
 }
 
-func (f *Ferramentas) alterar(_ context.Context, _ *mcp.CallToolRequest, in AlteracaoMCP) (*mcp.CallToolResult, servidor.OcorrenciaJSON, error) {
-	o, err := f.a.AlterarOcorrencia(in.ID, in.Alteracao)
+func (f *Ferramentas) alterar(ctx context.Context, req *mcp.CallToolRequest, in AlteracaoMCP) (*mcp.CallToolResult, servidor.OcorrenciaJSON, error) {
+	o, err := f.a.AlterarOcorrencia(autor(ctx, req), in.ID, in.Alteracao)
 	return nil, servidor.ParaJSON(o), err
 }
 
@@ -134,12 +134,12 @@ type Criadas struct {
 	Criadas []servidor.OcorrenciaJSON `json:"criadas"`
 }
 
-func (f *Ferramentas) gerarMes(_ context.Context, _ *mcp.CallToolRequest, in Competencia) (*mcp.CallToolResult, Criadas, error) {
+func (f *Ferramentas) gerarMes(ctx context.Context, req *mcp.CallToolRequest, in Competencia) (*mcp.CallToolResult, Criadas, error) {
 	c := in.Competencia
 	if c == "" {
 		c = mesAtual()
 	}
-	l, err := f.a.GerarMes(c)
+	l, err := f.a.GerarMes(autor(ctx, req), c)
 	out := Criadas{Criadas: []servidor.OcorrenciaJSON{}}
 	for _, o := range l {
 		out.Criadas = append(out.Criadas, servidor.ParaJSON(o))
@@ -201,10 +201,21 @@ type Extrato struct {
 	Simular bool   `json:"simular,omitempty" jsonschema:"só mostra o que seria importado"`
 }
 
-func (f *Ferramentas) importar(ctx context.Context, _ *mcp.CallToolRequest, in Extrato) (*mcp.CallToolResult, app.ResultadoExtrato, error) {
-	r, err := f.a.ImportarExtrato(ctx, in.Conta, in.Arquivo, in.Simular)
+func (f *Ferramentas) importar(ctx context.Context, req *mcp.CallToolRequest, in Extrato) (*mcp.CallToolResult, app.ResultadoExtrato, error) {
+	r, err := f.a.ImportarExtrato(autor(ctx, req), in.Conta, in.Arquivo, in.Simular)
 	if err != nil {
 		return nil, r, fmt.Errorf("%w\n%s", err, r.Saida)
 	}
 	return nil, r, nil
+}
+
+// autor anota no contexto quem chamou: o e-mail do conector remoto, ou "local" no MCP por stdio.
+func autor(ctx context.Context, req *mcp.CallToolRequest) context.Context {
+	quem := "local"
+	if req != nil && req.Extra != nil && req.Extra.Header != nil {
+		if e := req.Extra.Header.Get("X-Bux-Email"); e != "" {
+			quem = e
+		}
+	}
+	return app.ComAutor(ctx, quem, "mcp")
 }

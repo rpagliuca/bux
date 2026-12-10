@@ -102,6 +102,12 @@ func importarPlanilha(args []string) error {
 	}
 	defer b.Fechar()
 	nc, no, err := planilha.Gravar(b, res, cfg.Origem)
+	ev := banco.Evento{Quando: time.Now(), Autor: os.Getenv("USER"), Origem: "cli", Operacao: "importar_planilha", Alvo: cfg.Origem,
+		Ref: "origem:" + cfg.Origem, Detalhe: fmt.Sprintf("%s: %d contas, %d ocorrências (as da mesma origem foram apagadas antes)", fs.Arg(0), nc, no)}
+	if err != nil {
+		ev.Erro = err.Error()
+	}
+	b.Registrar(ev)
 	if err != nil {
 		return err
 	}
@@ -149,7 +155,7 @@ func servir(args []string) error {
 	defer a.Fechar()
 	go func() {
 		for {
-			if n, err := a.GerarMesesAbertos(); err != nil {
+			if n, err := a.GerarMesesAbertos(app.ComAutor(context.Background(), "sistema", "sistema")); err != nil {
 				log.Printf("agenda: %v", err)
 			} else if n > 0 {
 				log.Printf("agenda: %d ocorrência(s) criada(s)", n)
@@ -189,7 +195,7 @@ func desfazerGeracao(args []string) error {
 	}
 	defer a.Fechar()
 	for _, c := range fs.Args() {
-		n, err := a.DesfazerGeracao(c)
+		n, err := a.DesfazerGeracao(cli(), c)
 		if err != nil {
 			return err
 		}
@@ -223,7 +229,7 @@ func importarExtrato(args []string) error {
 		return err
 	}
 	defer a.Fechar()
-	r, err := a.ImportarExtrato(context.Background(), fs.Arg(0), fs.Arg(1), *simular)
+	r, err := a.ImportarExtrato(cli(), fs.Arg(0), fs.Arg(1), *simular)
 	fmt.Print(r.Saida)
 	return err
 }
@@ -316,4 +322,13 @@ func resumo(args []string) error {
 		fmt.Fprintf(w, "%s\t%d\t%d\t%s\t\n", m, t.n, t.pagas, journal.FormatarValor(t.soma))
 	}
 	return w.Flush()
+}
+
+// cli é o autor das operações pela linha de comando: o usuário do sistema.
+func cli() context.Context {
+	quem := os.Getenv("USER")
+	if quem == "" {
+		quem = "cli"
+	}
+	return app.ComAutor(context.Background(), quem, "cli")
 }

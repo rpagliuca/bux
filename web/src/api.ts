@@ -51,6 +51,12 @@ export const api = {
     req(`/api/contas/${id}`, { method: "PATCH", body: JSON.stringify({ ativa }) }),
   relatorio: (comando: string, args: string) => req<{ saida: string }>(`/api/relatorio?${qs({ comando, args })}`),
   series: (args: string) => req<Series>(`/api/series?${qs({ args })}`),
+  historico: (p: Record<string, string>) => req<Evento[]>(`/api/historico?${qs(p)}`),
+}
+
+export type Evento = {
+  id: number; quando: string; autor: string; origem: string; operacao: string
+  alvo: string; ref: string; mudancas: string; detalhe: string; erro: string
 }
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" })

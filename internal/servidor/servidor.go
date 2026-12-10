@@ -3,6 +3,7 @@
 package servidor
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -21,6 +22,7 @@ func Novo(a *app.App, frontend http.Handler) http.Handler {
 	mux.HandleFunc("GET /api/ocorrencias", s.ocorrencias)
 	mux.HandleFunc("PATCH /api/ocorrencias/{id}", s.alterar)
 	mux.HandleFunc("POST /api/meses/{competencia}", s.gerarMes)
+	mux.HandleFunc("GET /api/historico", s.historico)
 	mux.HandleFunc("DELETE /api/meses/{competencia}/geradas", s.desfazer)
 	mux.HandleFunc("GET /api/meses/{competencia}/resumo", s.resumo)
 	mux.HandleFunc("GET /api/contas", s.contas)
@@ -113,7 +115,7 @@ func (s *servidor) alterar(w http.ResponseWriter, r *http.Request) {
 		falhar(w, err)
 		return
 	}
-	o, err := s.a.AlterarOcorrencia(id, alt)
+	o, err := s.a.AlterarOcorrencia(ctx(r), id, alt)
 	if err != nil {
 		falhar(w, err)
 		return
@@ -122,7 +124,7 @@ func (s *servidor) alterar(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *servidor) gerarMes(w http.ResponseWriter, r *http.Request) {
-	criadas, err := s.a.GerarMes(r.PathValue("competencia"))
+	criadas, err := s.a.GerarMes(ctx(r), r.PathValue("competencia"))
 	if err != nil {
 		falhar(w, err)
 		return
@@ -174,7 +176,7 @@ func (s *servidor) alterarConta(w http.ResponseWriter, r *http.Request) {
 		falhar(w, errors.New("informe ativa"))
 		return
 	}
-	if err := s.a.Banco.AtivarConta(id, *in.Ativa); err != nil {
+	if err := s.a.AtivarConta(ctx(r), id, *in.Ativa); err != nil {
 		falhar(w, err)
 		return
 	}
@@ -247,10 +249,31 @@ func (s *servidor) conciliacao(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *servidor) desfazer(w http.ResponseWriter, r *http.Request) {
-	n, err := s.a.DesfazerGeracao(r.PathValue("competencia"))
+	n, err := s.a.DesfazerGeracao(ctx(r), r.PathValue("competencia"))
 	if err != nil {
 		falhar(w, err)
 		return
 	}
 	responder(w, http.StatusOK, map[string]int64{"apagadas": n})
+}
+
+// ctx anota quem pediu: o e-mail posto pelo login, ou "local" no endereço sem login.
+func ctx(r *http.Request) context.Context {
+	quem := r.Header.Get("X-Bux-Email")
+	if quem == "" {
+		quem = "local"
+	}
+	return app.ComAutor(r.Context(), quem, "web")
+}
+
+func (s *servidor) historico(w http.ResponseWriter, r *http.Request) {
+	f := banco.FiltroHistorico{Ref: r.URL.Query().Get("ref")}
+	f.Limite, _ = strconv.Atoi(r.URL.Query().Get("limite"))
+	f.Antes, _ = strconv.ParseInt(r.URL.Query().Get("antes"), 10, 64)
+	l, err := s.a.Historico(f)
+	if err != nil {
+		falhar(w, err)
+		return
+	}
+	responder(w, http.StatusOK, l)
 }

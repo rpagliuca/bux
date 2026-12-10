@@ -1,0 +1,78 @@
+import { useCallback, useEffect, useState } from "react"
+import { api, centavos, STATUS, type Evento } from "./api"
+
+const OPERACOES: Record<string, string> = {
+  alterar_ocorrencia: "Alterou conta do mês",
+  gerar_mes: "Gerou agenda",
+  desfazer_geracao: "Desfez agenda gerada",
+  ativar_conta: "Ativou/desativou conta",
+  importar_extrato: "Importou extrato",
+  simular_extrato: "Simulou extrato",
+  importar_planilha: "Importou planilha",
+}
+const CAMPOS: Record<string, string> = {
+  status: "status", valor_centavos: "valor", pago_em: "pago em", pagador: "quem paga",
+  contrapartida: "contrapartida", observacao: "obs.", ativa: "ativa",
+}
+
+function valor(campo: string, v: unknown): string {
+  if (v == null || v === "") return "vazio"
+  if (campo === "status") return STATUS[String(v)]?.rotulo ?? String(v)
+  if (campo === "valor_centavos") return centavos(Number(v))
+  return String(v)
+}
+
+const quando = (s: string) => new Date(s).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "medium" })
+
+export default function Historico() {
+  const [lista, setLista] = useState<Evento[]>([])
+  const [fim, setFim] = useState(false)
+  const [erro, setErro] = useState("")
+
+  const carregar = useCallback((antes?: number) => {
+    api.historico(antes ? { antes: String(antes), limite: "200" } : { limite: "200" })
+      .then((l) => { setLista((x) => (antes ? [...x, ...l] : l)); setFim(l.length < 200) })
+      .catch((e) => setErro(String(e)))
+  }, [])
+  useEffect(() => carregar(), [carregar])
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2">
+        <p className="text-sm text-zinc-500">Toda alteração feita pelo app, pelo MCP ou pela linha de comando, inclusive as que falharam.</p>
+        <button className="btn ml-auto" onClick={() => carregar()}>Atualizar</button>
+      </div>
+      {erro && <p className="rounded-md bg-rose-100 px-3 py-2 text-sm text-rose-900 dark:bg-rose-900/40 dark:text-rose-200">{erro}</p>}
+      <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
+        <table className="w-full text-sm">
+          <thead className="bg-zinc-100 text-left text-xs uppercase text-zinc-500 dark:bg-zinc-900">
+            <tr><th className="px-3 py-2">Quando</th><th className="px-3 py-2">Quem</th><th className="px-3 py-2">Operação</th><th className="px-3 py-2">Onde</th><th className="px-3 py-2">O que mudou</th></tr>
+          </thead>
+          <tbody>
+            {lista.map((e) => {
+              const m: Record<string, [unknown, unknown]> = e.mudancas ? JSON.parse(e.mudancas) : {}
+              return (
+                <tr key={e.id} className={`border-t border-zinc-200 align-top dark:border-zinc-800 ${e.erro ? "bg-rose-50 dark:bg-rose-950/40" : ""}`}>
+                  <td className="num whitespace-nowrap px-3 py-1.5">{quando(e.quando)}</td>
+                  <td className="px-3 py-1.5"><div>{e.autor}</div><div className="text-xs text-zinc-500">{e.origem}</div></td>
+                  <td className="px-3 py-1.5">{OPERACOES[e.operacao] ?? e.operacao}</td>
+                  <td className="px-3 py-1.5">{e.alvo}</td>
+                  <td className="px-3 py-1.5">
+                    {Object.entries(m).map(([c, [de, para]]) => (
+                      <div key={c}><span className="text-zinc-500">{CAMPOS[c] ?? c}:</span> {valor(c, de)} → <b>{valor(c, para)}</b></div>
+                    ))}
+                    {e.operacao !== "alterar_ocorrencia" && e.detalhe && <div className="whitespace-pre-wrap text-xs text-zinc-500">{e.detalhe}</div>}
+                    {e.operacao === "alterar_ocorrencia" && !e.erro && Object.keys(m).length === 0 && <div className="text-xs text-zinc-500">nada mudou</div>}
+                    {e.erro && <div className="text-xs text-rose-700 dark:text-rose-300">falhou: {e.erro}</div>}
+                  </td>
+                </tr>
+              )
+            })}
+            {lista.length === 0 && <tr><td colSpan={5} className="px-3 py-6 text-center text-zinc-500">Nada registrado ainda.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      {!fim && lista.length > 0 && <button className="btn" onClick={() => carregar(lista[lista.length - 1].id)}>Mais antigos</button>}
+    </div>
+  )
+}

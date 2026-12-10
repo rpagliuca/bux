@@ -70,7 +70,7 @@ func Abrir(caminho string) (*Banco, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(esquema); err != nil {
+	if _, err := db.Exec(esquema + esquemaHistorico); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("criando esquema: %w", err)
 	}
@@ -324,4 +324,98 @@ func (b *Banco) ApagarGeradas(competencia string) (int64, error) {
 		return 0, err
 	}
 	return r.RowsAffected()
+}
+
+const esquemaHistorico = `
+CREATE TABLE IF NOT EXISTS historico (
+	id        INTEGER PRIMARY KEY,
+	quando    TEXT NOT NULL,             -- RFC 3339, UTC
+	autor     TEXT NOT NULL DEFAULT '',  -- e-mail do login, ou "local", "sistema"
+	origem    TEXT NOT NULL DEFAULT '',  -- web, mcp, cli, sistema
+	operacao  TEXT NOT NULL,
+	alvo      TEXT NOT NULL DEFAULT '',  -- o que mudou, legível (conta e competência)
+	ref       TEXT NOT NULL DEFAULT '',  -- id do que mudou, como "ocorrencia:123"
+	mudancas  TEXT NOT NULL DEFAULT '',  -- JSON {campo: [antes, depois]}
+	detalhe   TEXT NOT NULL DEFAULT '',
+	erro      TEXT NOT NULL DEFAULT ''   -- preenchido quando a operação falhou
+);
+CREATE INDEX IF NOT EXISTS historico_quando ON historico(quando);
+CREATE INDEX IF NOT EXISTS historico_ref ON historico(ref);
+`
+
+// Evento é uma linha do histórico de alterações.
+type Evento struct {
+	ID       int64     `json:"id"`
+	Quando   time.Time `json:"quando"`
+	Autor    string    `json:"autor"`
+	Origem   string    `json:"origem"`
+	Operacao string    `json:"operacao"`
+	Alvo     string    `json:"alvo"`
+	Ref      string    `json:"ref"`
+	Mudancas string    `json:"mudancas"`
+	Detalhe  string    `json:"detalhe"`
+	Erro     string    `json:"erro"`
+}
+
+// Registrar grava um evento no histórico.
+func (b *Banco) Registrar(e Evento) error {
+	_, err := b.db.Exec(`INSERT INTO historico (quando, autor, origem, operacao, alvo, ref, mudancas, detalhe, erro) VALUES (?,?,?,?,?,?,?,?,?)`,
+		e.Quando.UTC().Format(time.RFC3339Nano), e.Autor, e.Origem, e.Operacao, e.Alvo, e.Ref, e.Mudancas, e.Detalhe, e.Erro)
+	return err
+}
+
+// FiltroHistorico restringe a consulta ao histórico.
+type FiltroHistorico struct {
+	Ref    string // "ocorrencia:123"
+	Limite int    // padrão 200
+	Antes  int64  // paginação: só ids menores
+}
+
+// Historico devolve os eventos mais recentes primeiro.
+func (b *Banco) Historico(f FiltroHistorico) ([]Evento, error) {
+	q := `SELECT id, quando, autor, origem, operacao, alvo, ref, mudancas, detalhe, erro FROM historico WHERE 1=1`
+	var args []any
+	if f.Ref != "" {
+		q += " AND ref = ?"
+		args = append(args, f.Ref)
+	}
+	if f.Antes > 0 {
+		q += " AND id < ?"
+		args = append(args, f.Antes)
+	}
+	if f.Limite <= 0 {
+		f.Limite = 200
+	}
+	q += " ORDER BY id DESC LIMIT ?"
+	args = append(args, f.Limite)
+	rows, err := b.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Evento{}
+	for rows.Next() {
+		var e Evento
+		var quando string
+		if err := rows.Scan(&e.ID, &quando, &e.Autor, &e.Origem, &e.Operacao, &e.Alvo, &e.Ref, &e.Mudancas, &e.Detalhe, &e.Erro); err != nil {
+			return nil, err
+		}
+		e.Quando, _ = time.Parse(time.RFC3339Nano, quando)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// ObterConta devolve uma conta pelo id.
+func (b *Banco) ObterConta(id int64) (Conta, error) {
+	l, err := b.Contas()
+	if err != nil {
+		return Conta{}, err
+	}
+	for _, c := range l {
+		if c.ID == id {
+			return c, nil
+		}
+	}
+	return Conta{}, ErrNaoEncontrada
 }

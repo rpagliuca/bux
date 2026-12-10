@@ -6,6 +6,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -61,13 +62,19 @@ type Alteracao struct {
 const ContrapartidaPadrao = "ativos:a conciliar"
 
 // AlterarOcorrencia aplica a alteração, regrava os journals e faz commit.
-func (a *App) AlterarOcorrencia(id int64, alt Alteracao) (banco.Ocorrencia, error) {
+func (a *App) AlterarOcorrencia(ctx context.Context, id int64, alt Alteracao) (o banco.Ocorrencia, err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	o, err := a.Banco.Obter(id)
+	antes, err := a.Banco.Obter(id)
+	pedido, _ := json.Marshal(alt)
+	ref := fmt.Sprintf("ocorrencia:%d", id)
+	defer func() {
+		a.Registrar(ctx, "alterar_ocorrencia", antes.ContaNome+" "+antes.Competencia, ref, diferencas(antes, o), "pedido: "+string(pedido), err)
+	}()
 	if err != nil {
-		return o, err
+		return antes, err
 	}
+	o = antes
 	if alt.Status != nil {
 		if !banco.StatusValido(*alt.Status) {
 			return o, fmt.Errorf("status inválido %q; válidos: %s", *alt.Status, strings.Join(banco.StatusValidos, ", "))
@@ -126,11 +133,11 @@ func (a *App) MesesAbertos() (atual, proximo string) {
 }
 
 // GerarMesesAbertos cria a agenda do mês atual e do próximo (chamado de hora em hora pelo servidor).
-func (a *App) GerarMesesAbertos() (int, error) {
+func (a *App) GerarMesesAbertos(ctx context.Context) (int, error) {
 	atual, proximo := a.MesesAbertos()
 	n := 0
 	for _, c := range []string{atual, proximo} {
-		l, err := a.GerarMes(c)
+		l, err := a.GerarMes(ctx, c)
 		n += len(l)
 		if err != nil {
 			return n, err
@@ -143,9 +150,19 @@ func (a *App) GerarMesesAbertos() (int, error) {
 // não a têm, com os dias da conta e, como estimativa, o último valor conhecido.
 // Só o mês atual e o próximo: mês passado é histórico, e mês distante criaria
 // estimativas sem base.
-func (a *App) GerarMes(competencia string) ([]banco.Ocorrencia, error) {
+func (a *App) GerarMes(ctx context.Context, competencia string) (criadas []banco.Ocorrencia, err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	defer func() {
+		if err != nil || len(criadas) > 0 { // a geração automática sem nada novo não polui o histórico
+			nomes := make([]string, 0, len(criadas))
+			for _, o := range criadas {
+				nomes = append(nomes, o.ContaNome)
+			}
+			a.Registrar(ctx, "gerar_mes", "agenda de "+competencia, "mes:"+competencia, nil,
+				fmt.Sprintf("%d ocorrência(s): %s", len(criadas), strings.Join(nomes, ", ")), err)
+		}
+	}()
 	ini, err := time.Parse("2006-01", competencia)
 	if err != nil {
 		return nil, fmt.Errorf("competência: use AAAA-MM")
@@ -180,7 +197,7 @@ func (a *App) GerarMes(competencia string) ([]banco.Ocorrencia, error) {
 			ultimo[o.ContaID] = o.ValorCentavos
 		}
 	}
-	var criadas []banco.Ocorrencia
+	criadas = nil
 	for _, c := range contas {
 		if !c.Ativa || tem[c.ID] {
 			continue
@@ -226,14 +243,34 @@ func diaNoMes(ini time.Time, dia *int) *time.Time {
 
 // DesfazerGeracao apaga as ocorrências criadas pelo bux (não pela importação)
 // na competência e ainda não pagas.
-func (a *App) DesfazerGeracao(competencia string) (int64, error) {
+func (a *App) DesfazerGeracao(ctx context.Context, competencia string) (n int64, err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	n, err := a.Banco.ApagarGeradas(competencia)
+	defer func() {
+		a.Registrar(ctx, "desfazer_geracao", "agenda de "+competencia, "mes:"+competencia, nil, fmt.Sprintf("%d ocorrência(s) apagada(s)", n), err)
+	}()
+	n, err = a.Banco.ApagarGeradas(competencia)
 	if err != nil || n == 0 {
 		return n, err
 	}
 	return n, a.regravar(fmt.Sprintf("agenda gerada de %s desfeita (%d ocorrências)", competencia, n))
+}
+
+// AtivarConta liga ou desliga uma conta recorrente.
+func (a *App) AtivarConta(ctx context.Context, id int64, ativa bool) (err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	c, err := a.Banco.ObterConta(id)
+	defer func() {
+		a.Registrar(ctx, "ativar_conta", c.Nome, fmt.Sprintf("conta:%d", id), Mudancas{"ativa": {c.Ativa, ativa}}, "", err)
+	}()
+	if err != nil {
+		return err
+	}
+	if err = a.Banco.AtivarConta(id, ativa); err != nil {
+		return err
+	}
+	return a.commit(fmt.Sprintf("conta %s: ativa=%v", c.Nome, ativa))
 }
 
 // Regravar escreve os journals da agenda e faz commit (usado após importações).
@@ -291,9 +328,16 @@ type ResultadoExtrato struct {
 
 // ImportarExtrato copia o arquivo para extratos/<conta>/ e roda hledger import
 // com as regras regras/<conta>.rules para journals/extratos.journal.
-func (a *App) ImportarExtrato(ctx context.Context, conta, arquivo string, simular bool) (ResultadoExtrato, error) {
+func (a *App) ImportarExtrato(ctx context.Context, conta, arquivo string, simular bool) (res ResultadoExtrato, err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	defer func() {
+		op := "importar_extrato"
+		if simular {
+			op = "simular_extrato"
+		}
+		a.Registrar(ctx, op, conta, "extrato:"+conta, nil, filepath.Base(arquivo)+"\n"+res.Saida, err)
+	}()
 	conta = strings.TrimSpace(conta)
 	if conta == "" || strings.ContainsAny(conta, "/\\.") {
 		return ResultadoExtrato{}, fmt.Errorf("conta inválida %q: use o nome das regras, como nubank", conta)
