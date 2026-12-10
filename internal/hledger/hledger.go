@@ -37,10 +37,8 @@ func (h Hledger) Rodar(ctx context.Context, comando string, args []string) (stri
 		return "", fmt.Errorf("comando %q não permitido", comando)
 	}
 	for _, a := range args {
-		for _, p := range opcoesProibidas {
-			if a == p || strings.HasPrefix(a, p+"=") || (len(p) == 2 && strings.HasPrefix(a, p) && a != p && !strings.HasPrefix(a, "--")) {
-				return "", fmt.Errorf("opção %q não permitida", a)
-			}
+		if err := checarOpcao(a); err != nil {
+			return "", err
 		}
 	}
 	return h.exec(ctx, append([]string{comando}, args...)...)
@@ -143,4 +141,38 @@ func Numero(v string) float64 {
 	v = strings.ReplaceAll(strings.ReplaceAll(v, ".", ""), ",", ".")
 	f, _ := strconv.ParseFloat(strings.TrimSpace(v), 64)
 	return f
+}
+
+// Opções válidas cujo nome é começo de uma proibida (o nome exato vale sobre a abreviação).
+var opcoesQueSaoPrefixo = map[string]bool{"pivot": true}
+
+// checarOpcao recusa as opções que leem ou escrevem arquivos, inclusive nas formas que o
+// hledger também aceita: opções curtas agrupadas ("-Nf arq") e longas abreviadas ("--fil=arq").
+func checarOpcao(a string) error {
+	switch {
+	case strings.HasPrefix(a, "--"):
+		nome := strings.TrimPrefix(a, "--")
+		if i := strings.IndexByte(nome, '='); i >= 0 {
+			nome = nome[:i]
+		}
+		if nome == "" || opcoesQueSaoPrefixo[nome] {
+			return nil
+		}
+		for _, p := range opcoesProibidas {
+			if strings.HasPrefix(p, "--") && strings.HasPrefix(strings.TrimPrefix(p, "--"), nome) {
+				return fmt.Errorf("opção %q não permitida", a)
+			}
+		}
+	case strings.HasPrefix(a, "-") && len(a) > 1 && (a[1] < '0' || a[1] > '9'): // "-12months" é valor, não opção
+		// Agrupadas: qualquer letra f ou o (arquivo de entrada ou de saída) é recusada.
+		for _, c := range a[1:] {
+			if c == 'f' || c == 'o' {
+				return fmt.Errorf("opção %q não permitida (use opções separadas, sem -f nem -o)", a)
+			}
+			if c == '=' || c == ' ' {
+				break
+			}
+		}
+	}
+	return nil
 }
