@@ -35,7 +35,7 @@ export default function Extratos() {
     <div className="space-y-4">
       <p className="text-sm text-zinc-500">
         Importa o CSV exportado do banco com <code>hledger import</code>, usando as regras <code>regras/&lt;conta&gt;.rules</code> do diretório de dados.
-        O que já foi importado não se repete. Simule primeiro para ver as transações; depois importe.
+        OFX também serve: o bux converte para CSV (Data, Valor, Identificador, Descrição) antes. O que já foi importado não se repete. Simule primeiro para ver as transações; depois importe.
       </p>
       <div className="flex flex-wrap items-end gap-3">
         <label><span className="rotulo">Conta (regras)</span>
@@ -43,7 +43,7 @@ export default function Extratos() {
             {regras.map((r) => <option key={r} value={r}>{r}</option>)}
           </select>
         </label>
-        <label><span className="rotulo">Arquivo CSV</span>
+        <label><span className="rotulo">Arquivo CSV ou OFX</span>
           <input type="file" accept=".csv,.txt,.ofx" onChange={(e) => { setArquivo(e.target.files?.[0] ?? null); setSaida("") }} className="text-sm" />
         </label>
         <button className="btn" disabled={ocupado} onClick={() => rodar(true)}>Simular</button>

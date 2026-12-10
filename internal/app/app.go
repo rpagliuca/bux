@@ -203,6 +203,7 @@ func (a *App) GerarMes(ctx context.Context, competencia string) (criadas []banco
 		return nil, err
 	}
 	ultimo := map[int64]*int64{}
+	recentes := map[int64][]int64{}
 	anterior := map[int64]banco.Ocorrencia{}
 	for _, o := range historico { // em ordem de competência: fica o mais recente
 		if o.Competencia >= competencia {
@@ -210,8 +211,16 @@ func (a *App) GerarMes(ctx context.Context, competencia string) (criadas []banco
 		}
 		anterior[o.ContaID] = o
 		if o.ValorCentavos != nil && *o.ValorCentavos != 0 {
-			ultimo[o.ContaID] = o.ValorCentavos
+			recentes[o.ContaID] = append(recentes[o.ContaID], *o.ValorCentavos)
 		}
+	}
+	// Estimativa: mediana dos últimos 3 valores conhecidos (um mês fora da curva não contamina o próximo).
+	for id, vs := range recentes {
+		if len(vs) > 3 {
+			vs = vs[len(vs)-3:]
+		}
+		m := mediana(vs)
+		ultimo[id] = &m
 	}
 	criadas = nil
 	for _, c := range contas {
@@ -221,7 +230,7 @@ func (a *App) GerarMes(ctx context.Context, competencia string) (criadas []banco
 		o := banco.Ocorrencia{ContaID: c.ID, Competencia: competencia, Status: banco.StatusAPagar, Origem: "bux",
 			Vencimento: diaNoMes(ini, c.DiaVencimento), DataAlvo: diaNoMes(ini, c.DiaAlvo), ValorCentavos: ultimo[c.ID]}
 		if o.ValorCentavos != nil {
-			o.Observacao = "valor estimado pelo último mês"
+			o.Observacao = "valor estimado (mediana dos últimos 3 meses)"
 		}
 		// Situações que se repetem de um mês para o outro.
 		if ant, ok := anterior[c.ID]; ok {
@@ -379,6 +388,17 @@ func (a *App) ImportarExtrato(ctx context.Context, conta, arquivo string, simula
 			return ResultadoExtrato{}, err
 		}
 	}
+	if strings.EqualFold(filepath.Ext(copia), ".ofx") {
+		// O hledger não lê OFX: converte para o CSV das regras (Data,Valor,Identificador,Descrição).
+		csvCopia := strings.TrimSuffix(copia, filepath.Ext(copia)) + ".csv"
+		if _, e := os.Stat(csvCopia); os.IsNotExist(e) && simular {
+			defer os.Remove(csvCopia)
+		}
+		if _, err := OFXParaCSV(copia, csvCopia); err != nil {
+			return ResultadoExtrato{}, err
+		}
+		copia = csvCopia
+	}
 	destino := filepath.Join(a.Dados, "journals", "extratos.journal")
 	if _, err := os.Stat(destino); os.IsNotExist(err) {
 		// O commodity define o formato em que o hledger import escreve os valores.
@@ -469,4 +489,14 @@ func (a *App) RegrasDeExtrato() ([]string, error) {
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+func mediana(vs []int64) int64 {
+	c := append([]int64(nil), vs...)
+	sort.Slice(c, func(i, j int) bool { return c[i] < c[j] })
+	if n := len(c); n%2 == 1 {
+		return c[n/2]
+	} else {
+		return (c[n/2-1] + c[n/2]) / 2
+	}
 }

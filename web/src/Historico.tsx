@@ -34,6 +34,9 @@ export default function Historico() {
   const [lista, setLista] = useState<Evento[]>([])
   const [fim, setFim] = useState(false)
   const [erro, setErro] = useState("")
+  const [op, setOp] = useState("")
+  const [busca, setBusca] = useState("")
+  const [soFalhas, setSoFalhas] = useState(false)
 
   const carregar = useCallback((antes?: number) => {
     api.historico(antes ? { antes: String(antes), limite: "200" } : { limite: "200" })
@@ -52,8 +55,14 @@ export default function Historico() {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <p className="text-sm text-zinc-500">Toda alteração feita pelo app, pelo MCP ou pela linha de comando, inclusive as que falharam.</p>
+        <select className="campo !w-48" value={op} onChange={(e) => setOp(e.target.value)}>
+          <option value="">todas as operações</option>
+          {Object.entries(OPERACOES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+        <input className="campo !w-44" placeholder="buscar…" value={busca} onChange={(e) => setBusca(e.target.value)} />
+        <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={soFalhas} onChange={(e) => setSoFalhas(e.target.checked)} /> só falhas</label>
         <button className="btn ml-auto" onClick={() => carregar()}>Atualizar</button>
       </div>
       {erro && <p className="rounded-md bg-rose-100 px-3 py-2 text-sm text-rose-900 dark:bg-rose-900/40 dark:text-rose-200">{erro}</p>}
@@ -63,7 +72,8 @@ export default function Historico() {
             <tr><th className="px-3 py-2">Quando</th><th className="px-3 py-2">Quem</th><th className="px-3 py-2">Operação</th><th className="px-3 py-2">Onde</th><th className="px-3 py-2">O que mudou</th></tr>
           </thead>
           <tbody>
-            {lista.map((e) => {
+            {lista.filter((e) => (!op || e.operacao === op) && (!soFalhas || e.erro)
+              && (!busca.trim() || `${e.alvo} ${e.autor} ${e.mudancas} ${e.detalhe} ${e.erro}`.toLowerCase().includes(busca.trim().toLowerCase()))).map((e) => {
               const m: Record<string, [unknown, unknown]> = e.mudancas ? JSON.parse(e.mudancas) : {}
               return (
                 <tr key={e.id} className={`border-t border-zinc-200 align-top dark:border-zinc-800 ${e.erro ? "bg-rose-50 dark:bg-rose-950/40" : ""}`}>
