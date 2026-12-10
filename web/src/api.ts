@@ -57,6 +57,7 @@ export const api = {
   criarConta: (c: Record<string, unknown>) => req<Conta>("/api/contas", { method: "POST", body: JSON.stringify(c) }),
   alterarConta: (id: number, c: Record<string, unknown>) => req<Conta>(`/api/contas/${id}`, { method: "PATCH", body: JSON.stringify(c) }),
   desfazer: (evento: number) => req<Ocorrencia>(`/api/historico/${evento}/desfazer`, { method: "POST" }),
+  meses: (de: string, ate: string) => req<Mes[]>(`/api/meses?${qs({ de, ate })}`),
   regrasExtrato: () => req<string[]>("/api/extratos/regras"),
   importarExtrato: async (conta: string, arquivo: File, simular: boolean) => {
     const fd = new FormData()
@@ -113,3 +114,5 @@ export const nomeMes = (c: string) => `${MESES[Number(c.slice(5, 7)) - 1]}/${c.s
 
 /** Centavos em "1234,56" para um campo de texto. */
 export const paraCampo = (c: number | null | undefined) => (c == null ? "" : (c / 100).toFixed(2).replace(".", ","))
+
+export type Mes = { competencia: string; contas: number; previsto: number; pago: number; a_pagar: number; terceiros: number; n_a_pagar: number }

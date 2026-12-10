@@ -31,6 +31,7 @@ func Novo(a *app.App, frontend http.Handler) http.Handler {
 	mux.HandleFunc("POST /api/historico/{id}/desfazer", s.desfazerEvento)
 	mux.HandleFunc("GET /api/contas-hledger", s.contasHledger)
 	mux.HandleFunc("GET /api/extratos/regras", s.regras)
+	mux.HandleFunc("GET /api/meses", s.meses)
 	mux.HandleFunc("POST /api/extratos", s.importarExtrato)
 	mux.HandleFunc("POST /api/meses/{competencia}", s.gerarMes)
 	mux.HandleFunc("GET /api/historico", s.historico)
@@ -423,4 +424,13 @@ func (s *servidor) importarExtrato(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	responder(w, http.StatusOK, res)
+}
+
+func (s *servidor) meses(w http.ResponseWriter, r *http.Request) {
+	l, err := s.a.Banco.Meses(r.URL.Query().Get("de"), r.URL.Query().Get("ate"))
+	if err != nil {
+		falhar(w, err)
+		return
+	}
+	responder(w, http.StatusOK, l)
 }

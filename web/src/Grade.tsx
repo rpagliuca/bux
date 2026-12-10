@@ -1,0 +1,100 @@
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { api, centavos, mesAtual, nomeMes, somarMes, STATUS, type Ocorrencia } from "./api"
+import { EditarOcorrencia } from "./Edicao"
+
+// Cor de fundo por status (como a planilha): só o estado tem cor.
+const FUNDO: Record<string, string> = {
+  a_pagar: "bg-amber-100 dark:bg-amber-900/40", pago: "bg-emerald-50 dark:bg-emerald-900/30",
+  pago_por_terceiro: "bg-sky-50 dark:bg-sky-900/30", previsao: "bg-violet-50 dark:bg-violet-900/30",
+  desconhecido: "bg-rose-100 dark:bg-rose-900/40", em_cancelamento: "bg-orange-100 dark:bg-orange-900/40",
+  em_contratacao: "bg-teal-50 dark:bg-teal-900/30", sem_consumo: "text-zinc-400", cancelado: "text-zinc-300 line-through dark:text-zinc-600",
+}
+
+/** Grade conta × mês, como a planilha de onde o bux veio. Clique numa célula para editar. */
+export default function Grade() {
+  const [fim, setFim] = useState(somarMes(mesAtual(), 1))
+  const [n, setN] = useState(12)
+  const [lista, setLista] = useState<Ocorrencia[]>([])
+  const [busca, setBusca] = useState("")
+  const [soComAPagar, setSoComAPagar] = useState(false)
+  const [editando, setEditando] = useState<Ocorrencia | null>(null)
+  const [erro, setErro] = useState("")
+  const inicio = somarMes(fim, -n + 1)
+  const meses = useMemo(() => Array.from({ length: n }, (_, i) => somarMes(inicio, i)), [inicio, n])
+
+  const carregar = useCallback(() => {
+    api.ocorrencias({ de: inicio, ate: fim }).then(setLista).catch((e) => setErro(String(e)))
+  }, [inicio, fim])
+  useEffect(carregar, [carregar])
+
+  const linhas = useMemo(() => {
+    const por = new Map<string, Map<string, Ocorrencia>>()
+    for (const o of lista) {
+      if (!por.has(o.conta)) por.set(o.conta, new Map())
+      por.get(o.conta)!.set(o.competencia, o)
+    }
+    const b = busca.trim().toLowerCase()
+    return [...por.entries()]
+      .filter(([conta, m]) => (!b || conta.toLowerCase().includes(b)) && (!soComAPagar || [...m.values()].some((o) => o.status === "a_pagar")))
+      .filter(([, m]) => [...m.values()].some((o) => o.status !== "cancelado"))
+      .sort((a, b) => a[0].localeCompare(b[0]))
+  }, [lista, busca, soComAPagar])
+
+  const total = (c: string) => lista.filter((o) => o.competencia === c && !["pago_por_terceiro", "cancelado", "sem_consumo"].includes(o.status))
+    .reduce((s, o) => s + (o.valor_centavos ?? 0), 0)
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <button className="btn" onClick={() => setFim(somarMes(fim, -n))}>←</button>
+        <span className="text-sm">{nomeMes(inicio)} a {nomeMes(fim)}</span>
+        <button className="btn" onClick={() => setFim(somarMes(fim, n))}>→</button>
+        <button className="btn" onClick={() => setFim(somarMes(mesAtual(), 1))}>Hoje</button>
+        <select className="campo !w-32" value={n} onChange={(e) => setN(Number(e.target.value))}>
+          {[6, 12, 18, 24].map((x) => <option key={x} value={x}>{x} meses</option>)}
+        </select>
+        <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="buscar conta…" className="campo !w-44" />
+        <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={soComAPagar} onChange={(e) => setSoComAPagar(e.target.checked)} /> só com algo a pagar</label>
+      </div>
+      <div className="flex flex-wrap gap-2 text-xs">
+        {Object.entries(STATUS).map(([k, v]) => <span key={k} className={`rounded px-1.5 py-0.5 ${FUNDO[k] ?? ""}`}>{v.rotulo}</span>)}
+      </div>
+      {erro && <p className="text-sm text-rose-600">{erro}</p>}
+      <div className="max-h-[75vh] overflow-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
+        <table className="text-xs">
+          <thead className="sticky top-0 z-10 bg-zinc-100 dark:bg-zinc-900">
+            <tr>
+              <th className="sticky left-0 bg-zinc-100 px-2 py-1.5 text-left dark:bg-zinc-900">Conta</th>
+              {meses.map((m) => <th key={m} className={`px-2 py-1.5 text-right font-medium ${m === mesAtual() ? "underline" : ""}`}>{nomeMes(m).replace(" de ", "/")}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {linhas.map(([conta, m]) => (
+              <tr key={conta} className="border-t border-zinc-200 dark:border-zinc-800">
+                <td className="sticky left-0 max-w-56 truncate bg-white px-2 py-1 dark:bg-zinc-950" title={conta}>{conta}</td>
+                {meses.map((c) => {
+                  const o = m.get(c)
+                  return (
+                    <td key={c} className={`num cursor-pointer whitespace-nowrap px-2 py-1 text-right hover:outline hover:outline-1 ${o ? FUNDO[o.status] ?? "" : ""}`}
+                      title={o ? `${STATUS[o.status]?.rotulo ?? o.status}${o.pagador ? " · " + o.pagador : ""}${o.observacao ? " · " + o.observacao : ""}` : "sem lançamento"}
+                      onClick={() => o && setEditando(o)}>
+                      {o ? (o.valor_centavos != null ? centavos(o.valor_centavos).replace("R$", "").trim() : "·") : ""}
+                    </td>
+                  )
+                })}
+              </tr>
+            ))}
+          </tbody>
+          <tfoot className="sticky bottom-0 bg-zinc-100 font-medium dark:bg-zinc-900">
+            <tr>
+              <td className="sticky left-0 bg-zinc-100 px-2 py-1.5 dark:bg-zinc-900" title="Sem pago por terceiro, sem consumo e cancelado">Total seu</td>
+              {meses.map((c) => <td key={c} className="num whitespace-nowrap px-2 py-1.5 text-right">{centavos(total(c)).replace("R$", "").trim()}</td>)}
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      <p className="text-xs text-zinc-500">{linhas.length} contas. Clique numa célula para editar; para lançar um mês vazio, use “+ Lançar conta” na Agenda.</p>
+      {editando && <EditarOcorrencia o={editando} fechar={() => setEditando(null)} salvo={() => carregar()} />}
+    </div>
+  )
+}

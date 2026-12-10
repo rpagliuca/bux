@@ -15,6 +15,11 @@ export default function Agenda() {
   const [filtroStatus, setFiltroStatus] = useState("")
   const [editando, setEditando] = useState<Ocorrencia | null>(null)
   const [lancando, setLancando] = useState(false)
+  const [sel, setSel] = useState<Set<number>>(new Set())
+  const [loteStatus, setLoteStatus] = useState("pago_por_terceiro")
+  const [loteData, setLoteData] = useState(hoje())
+  const [ocupado, setOcupado] = useState(false)
+  useEffect(() => setSel(new Set()), [mes])
 
   const carregar = useCallback(() => {
     api.ocorrencias({ de: mes, ate: mes }).then(setLista).catch((e) => setErro(String(e)))
@@ -44,6 +49,23 @@ export default function Agenda() {
     }
   }
 
+  const marcar = (id: number) => setSel((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  async function emLote(alt: (o: Ocorrencia) => Record<string, unknown> | string) {
+    setErro(""); setOcupado(true)
+    const falhas: string[] = []
+    for (const o of lista.filter((x) => sel.has(x.id))) {
+      const a = alt(o)
+      if (typeof a === "string") { falhas.push(`${o.conta}: ${a}`); continue }
+      try {
+        const nova = await api.alterar(o.id, a)
+        setLista((l) => l.map((x) => (x.id === o.id ? nova : x)))
+      } catch (e) { falhas.push(`${o.conta}: ${e}`) }
+    }
+    setOcupado(false)
+    if (falhas.length) setErro(falhas.join(" · "))
+    else setSel(new Set())
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -71,20 +93,38 @@ export default function Agenda() {
         <Cartao titulo="Pago por terceiros" valor={centavos(soma((o) => o.status === "pago_por_terceiro"))} detalhe={`${lista.filter((o) => o.status === "pago_por_terceiro").length} contas`} />
       </div>
 
+      {sel.size > 0 && (
+        <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border border-zinc-300 bg-zinc-50 p-2 text-sm dark:border-zinc-700 dark:bg-zinc-900">
+          <b>{sel.size} selecionada(s)</b>
+          <span className="num text-zinc-500">{centavos(lista.filter((o) => sel.has(o.id)).reduce((t, o) => t + (o.valor_centavos ?? 0), 0))}</span>
+          <span className="ml-2">status:</span>
+          <select className="campo !w-44" value={loteStatus} onChange={(e) => setLoteStatus(e.target.value)}>
+            {Object.entries(STATUS).filter(([k]) => k !== "pago").map(([k, v]) => <option key={k} value={k}>{v.rotulo}</option>)}
+          </select>
+          <button className="btn" disabled={ocupado} onClick={() => emLote(() => ({ status: loteStatus }))}>Aplicar</button>
+          <span className="ml-2">pagar com o valor de cada uma em</span>
+          <input type="date" className="campo !w-40" value={loteData} onChange={(e) => setLoteData(e.target.value)} />
+          <button className="btn" disabled={ocupado} onClick={() => emLote((o) => (o.valor_centavos == null ? "sem valor" : { status: "pago", valor_centavos: o.valor_centavos, pago_em: loteData }))}>Pagar</button>
+          <button className="btn ml-auto" onClick={() => setSel(new Set())}>Limpar seleção</button>
+        </div>
+      )}
+
       {erro && <p className="rounded-md bg-rose-100 px-3 py-2 text-sm text-rose-900 dark:bg-rose-900/40 dark:text-rose-200">{erro}</p>}
 
       <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
         <table className="w-full text-sm">
           <thead className="bg-zinc-100 text-left text-xs uppercase text-zinc-500 dark:bg-zinc-900">
             <tr>
+              <th className="px-2 py-2"><input type="checkbox" title="Selecionar todas as visíveis" checked={visiveis.length > 0 && visiveis.every((o) => sel.has(o.id))}
+                onChange={(e) => setSel(e.target.checked ? new Set(visiveis.map((o) => o.id)) : new Set())} /></th>
               <th className="px-3 py-2">Alvo</th><th className="px-3 py-2">Vcto</th><th className="px-3 py-2">Conta</th>
               <th className="px-3 py-2 text-right">Valor</th><th className="px-3 py-2">Status</th><th className="px-3 py-2" title="Quem paga esta conta quando não é você (status Pago por terceiro). Vazio = você.">Quem paga</th><th className="px-3 py-2">Pagamento</th><th className="px-3 py-2">Obs.</th>
             </tr>
           </thead>
           <tbody>
-            {visiveis.map((o) => <Linha key={o.id} o={o} atrasada={o.status === "a_pagar" && (prazo(o) ?? "9") < hoje()} alterar={alterar} editar={() => setEditando(o)} />)}
+            {visiveis.map((o) => <Linha key={o.id} o={o} atrasada={o.status === "a_pagar" && (prazo(o) ?? "9") < hoje()} alterar={alterar} editar={() => setEditando(o)} selecionada={sel.has(o.id)} marcar={() => marcar(o.id)} />)}
             {visiveis.length === 0 && (
-              <tr><td colSpan={8} className="px-3 py-6 text-center text-zinc-500">Sem ocorrências em {nomeMes(mes)}.</td></tr>
+              <tr><td colSpan={9} className="px-3 py-6 text-center text-zinc-500">Sem ocorrências em {nomeMes(mes)}.</td></tr>
             )}
           </tbody>
         </table>
@@ -108,7 +148,7 @@ function Cartao({ titulo, valor, detalhe, alerta }: { titulo: string; valor: str
   )
 }
 
-function Linha({ o, atrasada, alterar, editar }: { o: Ocorrencia; atrasada: boolean; alterar: (o: Ocorrencia, alt: Record<string, unknown>) => void; editar: () => void }) {
+function Linha({ o, atrasada, alterar, editar, selecionada, marcar }: { o: Ocorrencia; atrasada: boolean; alterar: (o: Ocorrencia, alt: Record<string, unknown>) => void; editar: () => void; selecionada: boolean; marcar: () => void }) {
   const [pagando, setPagando] = useState(false)
   const [valor, setValor] = useState("")
   const [data, setData] = useState(hoje())
@@ -128,6 +168,7 @@ function Linha({ o, atrasada, alterar, editar }: { o: Ocorrencia; atrasada: bool
 
   return (
     <tr className={`border-t border-zinc-200 dark:border-zinc-800 ${atrasada ? "bg-rose-50 dark:bg-rose-950/40" : ""}`}>
+      <td className="px-2 py-1.5"><input type="checkbox" checked={selecionada} onChange={marcar} /></td>
       <td className="num px-3 py-1.5">{diaMes(o.data_alvo)}</td>
       <td className="num px-3 py-1.5 text-zinc-500">{diaMes(o.vencimento)}</td>
       <td className="px-3 py-1.5">

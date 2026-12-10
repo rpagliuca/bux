@@ -84,9 +84,16 @@ func TestGravarEGerarJournal(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer b.Fechar()
-	for i := 0; i < 2; i++ { // reimportar não duplica
+	var primeiros []banco.Ocorrencia
+	for i := 0; i < 2; i++ { // reimportar não duplica e mantém os ids
 		if _, _, err := Gravar(b, res, cfg.Origem); err != nil {
 			t.Fatal(err)
+		}
+		l, _ := b.Ocorrencias(banco.Filtro{})
+		if i == 0 {
+			primeiros = l
+		} else if len(l) != len(primeiros) || l[0].ID != primeiros[0].ID || l[len(l)-1].ID != primeiros[len(l)-1].ID {
+			t.Fatalf("reimportar mudou os ids ou a quantidade: %d → %d", len(primeiros), len(l))
 		}
 	}
 	pagas, err := b.Ocorrencias(banco.Filtro{Status: []string{"pago"}})

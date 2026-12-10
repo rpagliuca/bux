@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
-import { api, mesAtual, reais, somarMes, type Series } from "./api"
+import { api, mesAtual, reais, somarMes, type Mes, type Series } from "./api"
 
 const CORES = ["#2563eb", "#16a34a", "#f59e0b", "#dc2626", "#7c3aed", "#0891b2", "#db2777", "#65a30d", "#ea580c", "#64748b"]
 const PERIODOS = [{ n: 12, r: "12 meses" }, { n: 24, r: "24 meses" }, { n: 36, r: "36 meses" }, { n: 0, r: "Tudo" }]
@@ -42,6 +42,7 @@ export default function Painel() {
   const [casas, setCasas] = useState<Series | null>(null)
   const [fluxo, setFluxo] = useState<Series | null>(null)
   const [erro, setErro] = useState("")
+  const [agenda, setAgenda] = useState<Mes[]>([])
 
   const inicio = meses ? `-b ${somarMes(mesAtual(), -meses + 1)}` : ""
   useEffect(() => {
@@ -50,6 +51,7 @@ export default function Painel() {
     api.series(`${raiz} --depth ${prof} -M ${inicio}`).then(setPorGrupo).catch(falha)
     api.series(`despesas:casa --depth 3 -M ${inicio}`).then(setCasas).catch(falha)
     api.series(`despesas receitas passivos --depth 1 -M ${inicio}`).then(setFluxo).catch(falha)
+    api.meses(meses ? somarMes(mesAtual(), -meses + 1) : "", somarMes(mesAtual(), 1)).then(setAgenda).catch(falha)
   }, [raiz, prof, inicio])
 
   const grupos = useMemo(() => tabela(porGrupo, raiz), [porGrupo, raiz])
@@ -83,6 +85,22 @@ export default function Painel() {
         </label>
       </div>
       {erro && <p className="rounded-md bg-rose-100 px-3 py-2 text-sm text-rose-900 dark:bg-rose-900/40 dark:text-rose-200">{erro}</p>}
+
+      <Grafico titulo="Agenda: o que é seu por mês (pago e ainda a pagar) e o que terceiros pagaram">
+        <ResponsiveContainer>
+          <BarChart data={agenda.map((m) => ({ periodo: m.competencia, pago: m.pago / 100, "a pagar": m.a_pagar / 100, "outros previstos": (m.previsto - m.pago - m.a_pagar) / 100, terceiros: m.terceiros / 100 }))}>
+            <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
+            <XAxis dataKey="periodo" fontSize={11} />
+            <YAxis tickFormatter={compacto} fontSize={11} />
+            <Tooltip {...dica} />
+            <Legend />
+            <Bar dataKey="pago" stackId="s" fill="#16a34a" />
+            <Bar dataKey="a pagar" stackId="s" fill="#f59e0b" />
+            <Bar dataKey="outros previstos" stackId="s" fill="#a78bfa" />
+            <Bar dataKey="terceiros" fill="#0891b2" />
+          </BarChart>
+        </ResponsiveContainer>
+      </Grafico>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Grafico titulo={`${raiz} por mês, por grupo`}>

@@ -367,6 +367,9 @@ func (a *App) ImportarExtrato(ctx context.Context, conta, arquivo string, simula
 		return ResultadoExtrato{}, err
 	}
 	copia := filepath.Join(destDir, filepath.Base(arquivo))
+	if _, e := os.Stat(copia); os.IsNotExist(e) && simular {
+		defer os.Remove(copia) // a simulação não deixa a cópia para trás
+	}
 	if abs, _ := filepath.Abs(arquivo); abs != copia {
 		dados, err := os.ReadFile(arquivo)
 		if err != nil {

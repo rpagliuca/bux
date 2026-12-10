@@ -398,10 +398,15 @@ func normalizar(s string) string {
 }
 
 // Gravar grava contas e ocorrências, apagando antes as da mesma origem.
+// As ocorrências que já existem mantêm o id (o histórico continua apontando para elas);
+// as da mesma origem que sumiram da planilha são apagadas.
 func Gravar(b *banco.Banco, res *Resultado, origem string) (contas, ocorrencias int, err error) {
-	if _, err = b.ApagarOrigem(origem); err != nil {
-		return
-	}
+	var ids []int64
+	defer func() {
+		if err == nil {
+			_, err = b.ApagarOrigemExceto(origem, ids)
+		}
+	}()
 	for _, l := range res.Linhas {
 		id, e := b.SalvarConta(res.Contas[l.Nome])
 		if e != nil {
@@ -410,9 +415,11 @@ func Gravar(b *banco.Banco, res *Resultado, origem string) (contas, ocorrencias 
 		contas++
 		for _, o := range l.Ocorrencias {
 			o.ContaID = id
-			if _, e := b.SalvarOcorrencia(o); e != nil {
+			oid, e := b.SalvarOcorrencia(o)
+			if e != nil {
 				return contas, ocorrencias, fmt.Errorf("%q %s: %w", l.Nome, o.Competencia, e)
 			}
+			ids = append(ids, oid)
 			ocorrencias++
 		}
 	}

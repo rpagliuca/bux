@@ -5,6 +5,7 @@ package banco
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -466,4 +467,57 @@ func (b *Banco) ExisteOcorrencia(contaID int64, competencia string) (bool, error
 	var n int
 	err := b.db.QueryRow(`SELECT count(*) FROM ocorrencias WHERE conta_id = ? AND competencia = ?`, contaID, competencia).Scan(&n)
 	return n > 0, err
+}
+
+// ApagarOrigemExceto remove as ocorrências da origem cujo id não está na lista.
+func (b *Banco) ApagarOrigemExceto(origem string, manter []int64) (int64, error) {
+	if origem == "" {
+		return 0, errors.New("origem vazia")
+	}
+	j, _ := json.Marshal(manter)
+	if manter == nil {
+		j = []byte("[]")
+	}
+	r, err := b.db.Exec(`DELETE FROM ocorrencias WHERE origem = ? AND id NOT IN (SELECT value FROM json_each(?))`, origem, string(j))
+	if err != nil {
+		return 0, err
+	}
+	return r.RowsAffected()
+}
+
+// Mes resume a agenda de uma competência.
+type Mes struct {
+	Competencia string `json:"competencia"`
+	Contas      int    `json:"contas"`
+	Previsto    int64  `json:"previsto"` // tudo que você paga: a pagar + pago + previsões e afins
+	Pago        int64  `json:"pago"`
+	APagar      int64  `json:"a_pagar"`
+	Terceiros   int64  `json:"terceiros"` // pago por terceiro
+	NAPagar     int    `json:"n_a_pagar"`
+}
+
+// Meses resume a agenda por competência no intervalo (AAAA-MM, inclusive; vazio não limita).
+func (b *Banco) Meses(de, ate string) ([]Mes, error) {
+	rows, err := b.db.Query(`
+		SELECT competencia, count(*),
+			sum(CASE WHEN status NOT IN ('pago_por_terceiro','cancelado','sem_consumo') THEN ifnull(valor_centavos,0) ELSE 0 END),
+			sum(CASE WHEN status = 'pago' THEN ifnull(valor_centavos,0) ELSE 0 END),
+			sum(CASE WHEN status = 'a_pagar' THEN ifnull(valor_centavos,0) ELSE 0 END),
+			sum(CASE WHEN status = 'pago_por_terceiro' THEN ifnull(valor_centavos,0) ELSE 0 END),
+			sum(CASE WHEN status = 'a_pagar' THEN 1 ELSE 0 END)
+		FROM ocorrencias WHERE (? = '' OR competencia >= ?) AND (? = '' OR competencia <= ?)
+		GROUP BY competencia ORDER BY competencia`, de, de, ate, ate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Mes{}
+	for rows.Next() {
+		var m Mes
+		if err := rows.Scan(&m.Competencia, &m.Contas, &m.Previsto, &m.Pago, &m.APagar, &m.Terceiros, &m.NAPagar); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
 }
