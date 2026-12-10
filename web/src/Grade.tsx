@@ -66,6 +66,8 @@ export default function Grade() {
             <tr>
               <th className="sticky left-0 bg-zinc-100 px-2 py-1.5 text-left dark:bg-zinc-900">Conta</th>
               {meses.map((m) => <th key={m} className={`px-2 py-1.5 text-right font-medium ${m === mesAtual() ? "underline" : ""}`}>{nomeMes(m).replace(" de ", "/")}</th>)}
+              <th className="px-2 py-1.5 text-right font-medium" title="Média dos meses com valor no período">Média</th>
+              <th className="px-2 py-1.5 text-right font-medium" title="Soma do período, sem pago por terceiro, sem consumo e cancelado">Total</th>
             </tr>
           </thead>
           <tbody>
@@ -82,6 +84,14 @@ export default function Grade() {
                     </td>
                   )
                 })}
+                {(() => {
+                  const vals = [...m.values()].filter((o) => o.valor_centavos != null && !["pago_por_terceiro", "cancelado", "sem_consumo"].includes(o.status)).map((o) => o.valor_centavos!)
+                  const soma = vals.reduce((t, v) => t + v, 0)
+                  return <>
+                    <td className="num whitespace-nowrap px-2 py-1 text-right text-zinc-500">{vals.length ? centavos(Math.round(soma / vals.length)).replace("R$", "").trim() : ""}</td>
+                    <td className="num whitespace-nowrap px-2 py-1 text-right font-medium">{soma ? centavos(soma).replace("R$", "").trim() : ""}</td>
+                  </>
+                })()}
               </tr>
             ))}
           </tbody>
@@ -89,6 +99,8 @@ export default function Grade() {
             <tr>
               <td className="sticky left-0 bg-zinc-100 px-2 py-1.5 dark:bg-zinc-900" title="Sem pago por terceiro, sem consumo e cancelado">Total seu</td>
               {meses.map((c) => <td key={c} className="num whitespace-nowrap px-2 py-1.5 text-right">{centavos(total(c)).replace("R$", "").trim()}</td>)}
+              <td className="num whitespace-nowrap px-2 py-1.5 text-right">{centavos(Math.round(meses.reduce((t, c) => t + total(c), 0) / meses.length)).replace("R$", "").trim()}</td>
+              <td className="num whitespace-nowrap px-2 py-1.5 text-right">{centavos(meses.reduce((t, c) => t + total(c), 0)).replace("R$", "").trim()}</td>
             </tr>
           </tfoot>
         </table>

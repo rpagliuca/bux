@@ -38,8 +38,13 @@ export default function Agenda() {
     return () => removeEventListener("keydown", f)
   }, [])
 
+  // O mês anterior, para comparar o valor de cada conta.
+  const [anterior, setAnterior] = useState<Map<number, number>>(new Map())
+  const [ordem, setOrdem] = useState<"data" | "conta" | "valor" | "variacao">("data")
   const carregar = useCallback(() => {
     api.ocorrencias({ de: mes, ate: mes }).then(setLista).catch((e) => setErro(String(e)))
+    const ant = somarMes(mes, -1)
+    api.ocorrencias({ de: ant, ate: ant }).then((l) => setAnterior(new Map(l.filter((o) => o.valor_centavos != null).map((o) => [o.conta_id, o.valor_centavos!])))).catch(() => {})
   }, [mes])
   useEffect(carregar, [carregar])
 
@@ -48,9 +53,17 @@ export default function Agenda() {
     const l = lista.filter((o) => (mostrarInativas || filtroStatus === "cancelado" || o.status !== "cancelado")
       && (!filtroStatus || o.status === filtroStatus)
       && (!b || `${o.conta} ${o.conta_hledger} ${o.observacao} ${o.pagador}`.toLowerCase().includes(b)))
-    // Ordem fixa por data e nome: mudar o status não move a linha.
-    return [...l].sort((a, b) => (prazo(a) ?? "9").localeCompare(prazo(b) ?? "9") || (a.vencimento ?? "9").localeCompare(b.vencimento ?? "9") || a.conta.localeCompare(b.conta) || a.id - b.id)
-  }, [lista, mostrarInativas, busca, filtroStatus])
+    // Ordem escolhida (nunca pelo status): mudar o status não move a linha.
+    const porData = (a: Ocorrencia, b: Ocorrencia) => (prazo(a) ?? "9").localeCompare(prazo(b) ?? "9") || (a.vencimento ?? "9").localeCompare(b.vencimento ?? "9") || a.conta.localeCompare(b.conta) || a.id - b.id
+    const variacao = (o: Ocorrencia) => { const v = anterior.get(o.conta_id); return v && o.valor_centavos != null ? Math.abs(o.valor_centavos - v) / v : -1 }
+    const cmp: Record<typeof ordem, (a: Ocorrencia, b: Ocorrencia) => number> = {
+      data: porData,
+      conta: (a, b) => a.conta.localeCompare(b.conta) || porData(a, b),
+      valor: (a, b) => (b.valor_centavos ?? -1) - (a.valor_centavos ?? -1) || porData(a, b),
+      variacao: (a, b) => variacao(b) - variacao(a) || porData(a, b),
+    }
+    return [...l].sort(cmp[ordem])
+  }, [lista, mostrarInativas, busca, filtroStatus, ordem, anterior])
 
   const soma = (f: (o: Ocorrencia) => boolean) => lista.filter(f).reduce((s, o) => s + (o.valor_centavos ?? 0), 0)
   const aPagar = lista.filter((o) => o.status === "a_pagar")
@@ -146,12 +159,14 @@ export default function Agenda() {
             <tr>
               <th className="px-2 py-2"><input type="checkbox" title="Selecionar todas as visíveis" checked={visiveis.length > 0 && visiveis.every((o) => sel.has(o.id))}
                 onChange={(e) => setSel(e.target.checked ? new Set(visiveis.map((o) => o.id)) : new Set())} /></th>
-              <th className="px-3 py-2">Alvo</th><th className="px-3 py-2">Vcto</th><th className="px-3 py-2">Conta</th>
-              <th className="px-3 py-2 text-right">Valor</th><th className="px-3 py-2">Status</th><th className="px-3 py-2" title="Quem paga esta conta quando não é você (status Pago por terceiro). Vazio = você.">Quem paga</th><th className="px-3 py-2">Pagamento</th><th className="px-3 py-2">Obs.</th>
+              <th className="cursor-pointer px-3 py-2" onClick={() => setOrdem("data")} title="Ordenar por data">Alvo{ordem === "data" && " ▾"}</th><th className="px-3 py-2">Vcto</th>
+              <th className="cursor-pointer px-3 py-2" onClick={() => setOrdem("conta")} title="Ordenar por nome">Conta{ordem === "conta" && " ▾"}</th>
+              <th className="cursor-pointer px-3 py-2 text-right" onClick={() => setOrdem(ordem === "valor" ? "variacao" : "valor")}
+                title="Clique: maior valor; de novo: maior variação contra o mês anterior">{ordem === "variacao" ? "Valor (variação ▾)" : `Valor${ordem === "valor" ? " ▾" : ""}`}</th><th className="px-3 py-2">Status</th><th className="px-3 py-2" title="Quem paga esta conta quando não é você (status Pago por terceiro). Vazio = você.">Quem paga</th><th className="px-3 py-2">Pagamento</th><th className="px-3 py-2">Obs.</th>
             </tr>
           </thead>
           <tbody>
-            {visiveis.map((o) => <Linha key={o.id} o={o} atrasada={o.status === "a_pagar" && (prazo(o) ?? "9") < hoje()} alterar={alterar} editar={() => setEditando(o)} selecionada={sel.has(o.id)} marcar={() => marcar(o.id)} />)}
+            {visiveis.map((o) => <Linha key={o.id} o={o} atrasada={o.status === "a_pagar" && (prazo(o) ?? "9") < hoje()} alterar={alterar} editar={() => setEditando(o)} selecionada={sel.has(o.id)} marcar={() => marcar(o.id)} anterior={anterior.get(o.conta_id)} />)}
             {visiveis.length === 0 && (
               <tr><td colSpan={9} className="px-3 py-6 text-center text-zinc-500">Sem ocorrências em {nomeMes(mes)}.</td></tr>
             )}
@@ -177,7 +192,7 @@ function Cartao({ titulo, valor, detalhe, alerta }: { titulo: string; valor: str
   )
 }
 
-function Linha({ o, atrasada, alterar, editar, selecionada, marcar }: { o: Ocorrencia; atrasada: boolean; alterar: (o: Ocorrencia, alt: Record<string, unknown>) => void; editar: () => void; selecionada: boolean; marcar: () => void }) {
+function Linha({ o, atrasada, alterar, editar, selecionada, marcar, anterior }: { o: Ocorrencia; atrasada: boolean; alterar: (o: Ocorrencia, alt: Record<string, unknown>) => void; editar: () => void; selecionada: boolean; marcar: () => void; anterior?: number }) {
   const [pagando, setPagando] = useState(false)
   const [valor, setValor] = useState("")
   const [data, setData] = useState(hoje())
@@ -204,7 +219,16 @@ function Linha({ o, atrasada, alterar, editar, selecionada, marcar }: { o: Ocorr
         <button className="text-left underline decoration-zinc-300 underline-offset-2 hover:decoration-zinc-600" onClick={editar}>{o.conta}</button>
         <div className="text-xs text-zinc-500">{o.conta_hledger}</div>
       </td>
-      <td className="num px-3 py-1.5 text-right">{centavos(o.valor_centavos)}</td>
+      <td className="num px-3 py-1.5 text-right">
+        {centavos(o.valor_centavos)}
+        {anterior != null && o.valor_centavos != null && anterior !== o.valor_centavos && (() => {
+          const d = (o.valor_centavos - anterior) / anterior
+          if (Math.abs(d) < 0.05) return null
+          return <div className={`text-[10px] ${Math.abs(d) >= 0.2 ? "font-semibold text-rose-600" : "text-zinc-500"}`} title={`mês anterior: ${centavos(anterior)}`}>
+            {d > 0 ? "▲" : "▼"} {Math.round(Math.abs(d) * 100)}% ({centavos(anterior)})
+          </div>
+        })()}
+      </td>
       <td className="px-3 py-1.5">
         <select value={o.status} onChange={(e) => alterar(o, { status: e.target.value })}
           className={`rounded px-1.5 py-0.5 text-xs ${st.cor}`} title={o.situacao_original ? `Planilha: ${o.situacao_original}` : ""}>
