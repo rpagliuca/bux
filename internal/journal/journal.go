@@ -61,6 +61,9 @@ func Transacao(o banco.Ocorrencia) string {
 	data, fonte := DataDaTransacao(o)
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s * %s  ; bux:%d, competencia:%s, data:%s", data.Format("2006-01-02"), o.ContaNome, o.ID, o.Competencia, fonte)
+	if o.ContaTags != "" {
+		fmt.Fprintf(&b, ", %s", o.ContaTags)
+	}
 	if o.SituacaoOriginal != "" {
 		fmt.Fprintf(&b, ", situacao:%s", limparTag(o.SituacaoOriginal))
 	}

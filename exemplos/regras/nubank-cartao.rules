@@ -1,0 +1,15 @@
+# Fatura do cartão Nubank exportada em CSV:
+# date,title,amount
+# 2026-12-01,Mercado X,123.45
+skip 1
+fields date, description, amount
+date-format %Y-%m-%d
+currency R$
+decimal-mark .
+# Compra no cartão aumenta a dívida: o valor positivo vai para a despesa.
+account1 passivos:cartões:nubank
+amount -%amount
+account2 despesas:a classificar
+
+if Pagamento recebido
+  account2 ativos:a conciliar

@@ -1,0 +1,15 @@
+# Extrato da conta Nubank exportado em CSV pelo app:
+# Data,Valor,Identificador,Descrição
+# 01/12/2026,-150.00,6744...,Pagamento de boleto efetuado - EMPRESA X
+skip 1
+fields date, amount, code, description
+date-format %d/%m/%Y
+currency R$
+decimal-mark .
+account1 ativos:banco:nubank
+account2 ativos:a conciliar
+
+if Pagamento de fatura
+  account2 passivos:cartões:nubank
+if Transferência recebida
+  account2 receitas:a classificar

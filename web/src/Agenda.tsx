@@ -1,0 +1,159 @@
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { api, centavos, lerValor, mesAtual, nomeMes, somarMes, STATUS, type Ocorrencia } from "./api"
+
+const ORDEM = ["a_pagar", "em_contratacao", "em_cancelamento", "desconhecido", "previsao", "pago", "pago_por_terceiro", "sem_consumo", "cancelado"]
+const hoje = () => new Date().toISOString().slice(0, 10)
+const prazo = (o: Ocorrencia) => o.data_alvo ?? o.vencimento
+const diaMes = (d: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : "–")
+
+export default function Agenda() {
+  const [mes, setMes] = useState(mesAtual)
+  const [lista, setLista] = useState<Ocorrencia[]>([])
+  const [erro, setErro] = useState("")
+  const [mostrarInativas, setMostrarInativas] = useState(false)
+
+  const carregar = useCallback(() => {
+    api.ocorrencias({ de: mes, ate: mes }).then(setLista).catch((e) => setErro(String(e)))
+  }, [mes])
+  useEffect(carregar, [carregar])
+
+  const visiveis = useMemo(() => {
+    const l = mostrarInativas ? lista : lista.filter((o) => o.status !== "cancelado")
+    return [...l].sort((a, b) => ORDEM.indexOf(a.status) - ORDEM.indexOf(b.status) || (prazo(a) ?? "9").localeCompare(prazo(b) ?? "9") || a.conta.localeCompare(b.conta))
+  }, [lista, mostrarInativas])
+
+  const soma = (f: (o: Ocorrencia) => boolean) => lista.filter(f).reduce((s, o) => s + (o.valor_centavos ?? 0), 0)
+  const aPagar = lista.filter((o) => o.status === "a_pagar")
+  const atrasadas = aPagar.filter((o) => (prazo(o) ?? "9") < hoje())
+
+  async function alterar(o: Ocorrencia, alt: Record<string, unknown>) {
+    setErro("")
+    try {
+      const nova = await api.alterar(o.id, alt)
+      setLista((l) => l.map((x) => (x.id === o.id ? nova : x)))
+    } catch (e) {
+      setErro(String(e))
+    }
+  }
+
+  async function gerar() {
+    try {
+      const r = await api.gerarMes(mes)
+      carregar()
+      if (r.criadas === 0) setErro("Nenhuma conta ativa sem ocorrência neste mês.")
+    } catch (e) {
+      setErro(String(e))
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <button className="btn" onClick={() => setMes(somarMes(mes, -1))}>←</button>
+        <input type="month" value={mes} onChange={(e) => e.target.value && setMes(e.target.value)}
+          className="rounded-md border border-zinc-300 bg-white px-2 py-1 dark:border-zinc-700 dark:bg-zinc-900" />
+        <button className="btn" onClick={() => setMes(somarMes(mes, 1))}>→</button>
+        <button className="btn" onClick={() => setMes(mesAtual())}>Hoje</button>
+        <button className="btn" onClick={gerar}>Gerar agenda de {nomeMes(mes)}</button>
+        <label className="ml-auto flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={mostrarInativas} onChange={(e) => setMostrarInativas(e.target.checked)} /> mostrar canceladas
+        </label>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Cartao titulo="A pagar" valor={centavos(soma((o) => o.status === "a_pagar"))} detalhe={`${aPagar.length} contas`} />
+        <Cartao titulo="Atrasadas" valor={String(atrasadas.length)} detalhe={centavos(atrasadas.reduce((s, o) => s + (o.valor_centavos ?? 0), 0))} alerta={atrasadas.length > 0} />
+        <Cartao titulo="Pago" valor={centavos(soma((o) => o.status === "pago"))} detalhe={`${lista.filter((o) => o.status === "pago").length} contas`} />
+        <Cartao titulo="Pago por terceiros" valor={centavos(soma((o) => o.status === "pago_por_terceiro"))} detalhe={`${lista.filter((o) => o.status === "pago_por_terceiro").length} contas`} />
+      </div>
+
+      {erro && <p className="rounded-md bg-rose-100 px-3 py-2 text-sm text-rose-900 dark:bg-rose-900/40 dark:text-rose-200">{erro}</p>}
+
+      <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
+        <table className="w-full text-sm">
+          <thead className="bg-zinc-100 text-left text-xs uppercase text-zinc-500 dark:bg-zinc-900">
+            <tr>
+              <th className="px-3 py-2">Alvo</th><th className="px-3 py-2">Vcto</th><th className="px-3 py-2">Conta</th>
+              <th className="px-3 py-2 text-right">Valor</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Pagamento</th><th className="px-3 py-2">Obs.</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visiveis.map((o) => <Linha key={o.id} o={o} atrasada={o.status === "a_pagar" && (prazo(o) ?? "9") < hoje()} alterar={alterar} />)}
+            {visiveis.length === 0 && (
+              <tr><td colSpan={7} className="px-3 py-6 text-center text-zinc-500">Sem ocorrências em {nomeMes(mes)}. Use “Gerar agenda”.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+function Cartao({ titulo, valor, detalhe, alerta }: { titulo: string; valor: string; detalhe: string; alerta?: boolean }) {
+  return (
+    <div className={`rounded-lg border p-3 ${alerta ? "border-rose-300 bg-rose-50 dark:border-rose-800 dark:bg-rose-950" : "border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900"}`}>
+      <div className="text-xs uppercase text-zinc-500">{titulo}</div>
+      <div className="num text-xl font-semibold">{valor}</div>
+      <div className="num text-xs text-zinc-500">{detalhe}</div>
+    </div>
+  )
+}
+
+function Linha({ o, atrasada, alterar }: { o: Ocorrencia; atrasada: boolean; alterar: (o: Ocorrencia, alt: Record<string, unknown>) => void }) {
+  const [pagando, setPagando] = useState(false)
+  const [valor, setValor] = useState("")
+  const [data, setData] = useState(hoje())
+  const st = STATUS[o.status] ?? { rotulo: o.status, cor: "" }
+
+  function abrir() {
+    setValor(o.valor_centavos != null ? (o.valor_centavos / 100).toFixed(2).replace(".", ",") : "")
+    setData(hoje())
+    setPagando(true)
+  }
+  function confirmar() {
+    const v = lerValor(valor)
+    if (v == null) return
+    alterar(o, { status: "pago", valor_centavos: v, pago_em: data })
+    setPagando(false)
+  }
+
+  return (
+    <tr className={`border-t border-zinc-200 dark:border-zinc-800 ${atrasada ? "bg-rose-50 dark:bg-rose-950/40" : ""}`}>
+      <td className="num px-3 py-1.5">{diaMes(o.data_alvo)}</td>
+      <td className="num px-3 py-1.5 text-zinc-500">{diaMes(o.vencimento)}</td>
+      <td className="px-3 py-1.5">
+        <div>{o.conta}</div>
+        <div className="text-xs text-zinc-500">{o.conta_hledger}</div>
+      </td>
+      <td className="num px-3 py-1.5 text-right">{centavos(o.valor_centavos)}</td>
+      <td className="px-3 py-1.5">
+        <select value={o.status} onChange={(e) => alterar(o, { status: e.target.value })}
+          className={`rounded px-1.5 py-0.5 text-xs ${st.cor}`} title={o.situacao_original ? `Planilha: ${o.situacao_original}` : ""}>
+          {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.rotulo}</option>)}
+        </select>
+        {o.pagador && <span className="ml-1 text-xs text-zinc-500">{o.pagador}</span>}
+      </td>
+      <td className="px-3 py-1.5">
+        {pagando ? (
+          <span className="flex items-center gap-1">
+            <input value={valor} onChange={(e) => setValor(e.target.value)} placeholder="valor" autoFocus
+              onKeyDown={(e) => e.key === "Enter" && confirmar()}
+              className="num w-24 rounded border border-zinc-300 bg-white px-1 py-0.5 dark:border-zinc-700 dark:bg-zinc-900" />
+            <input type="date" value={data} onChange={(e) => setData(e.target.value)}
+              className="rounded border border-zinc-300 bg-white px-1 py-0.5 dark:border-zinc-700 dark:bg-zinc-900" />
+            <button className="btn" onClick={confirmar}>OK</button>
+            <button className="btn" onClick={() => setPagando(false)}>×</button>
+          </span>
+        ) : o.status === "pago" ? (
+          <span className="num text-xs text-zinc-500">{o.pago_em ? diaMes(o.pago_em) : "sem data"} · {o.contrapartida}</span>
+        ) : (
+          <button className="btn" onClick={abrir}>Pagar</button>
+        )}
+      </td>
+      <td className="max-w-56 px-3 py-1.5 text-xs text-zinc-500">
+        <input defaultValue={o.observacao} onBlur={(e) => e.target.value !== o.observacao && alterar(o, { observacao: e.target.value })}
+          className="w-full bg-transparent" placeholder="—" />
+      </td>
+    </tr>
+  )
+}

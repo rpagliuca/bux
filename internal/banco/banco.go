@@ -21,10 +21,12 @@ const (
 	StatusCancelado       = "cancelado"         // serviço não existe neste mês
 	StatusPrevisao        = "previsao"          // linha de previsão ou estimativa
 	StatusDesconhecido    = "desconhecido"      // situação que precisa de revisão
+	StatusEmCancelamento  = "em_cancelamento"   // cancelamento pedido; pode vir um residual
+	StatusEmContratacao   = "em_contratacao"    // contratado; a cobrança pode começar neste mês
 )
 
 // StatusValidos lista os status aceitos.
-var StatusValidos = []string{StatusAPagar, StatusPago, StatusSemConsumo, StatusPagoPorTerceiro, StatusCancelado, StatusPrevisao, StatusDesconhecido}
+var StatusValidos = []string{StatusAPagar, StatusPago, StatusSemConsumo, StatusPagoPorTerceiro, StatusCancelado, StatusPrevisao, StatusDesconhecido, StatusEmCancelamento, StatusEmContratacao}
 
 const esquema = `
 PRAGMA foreign_keys = ON;
@@ -36,7 +38,8 @@ CREATE TABLE IF NOT EXISTS contas (
 	dia_alvo       INTEGER,
 	ativa          INTEGER NOT NULL DEFAULT 1,
 	ordem          INTEGER NOT NULL DEFAULT 0,
-	observacoes    TEXT NOT NULL DEFAULT ''
+	observacoes    TEXT NOT NULL DEFAULT '',
+	tags           TEXT NOT NULL DEFAULT '' -- tags do hledger postas em cada transação, como "imovel:centro"
 );
 CREATE TABLE IF NOT EXISTS ocorrencias (
 	id                 INTEGER PRIMARY KEY,
@@ -45,12 +48,13 @@ CREATE TABLE IF NOT EXISTS ocorrencias (
 	vencimento         TEXT,
 	data_alvo          TEXT,
 	valor_centavos     INTEGER,
-	status             TEXT NOT NULL CHECK (status IN ('a_pagar','pago','sem_consumo','pago_por_terceiro','cancelado','previsao','desconhecido')),
+	status             TEXT NOT NULL, -- validado em Go (StatusValidos), para não exigir migração a cada status novo
 	pagador            TEXT NOT NULL DEFAULT '',
 	contrapartida      TEXT NOT NULL DEFAULT '',
 	situacao_original  TEXT NOT NULL DEFAULT '',
 	pago_em            TEXT,
 	origem             TEXT NOT NULL DEFAULT '',
+	observacao         TEXT NOT NULL DEFAULT '',
 	UNIQUE (conta_id, competencia)
 );
 CREATE INDEX IF NOT EXISTS ocorrencias_competencia ON ocorrencias(competencia);
@@ -86,6 +90,7 @@ type Conta struct {
 	Ativa         bool
 	Ordem         int
 	Observacoes   string
+	Tags          string
 }
 
 // Ocorrencia é a conta num mês (competência AAAA-MM).
@@ -94,6 +99,7 @@ type Ocorrencia struct {
 	ContaID          int64
 	ContaNome        string
 	ContaHledger     string
+	ContaTags        string
 	Competencia      string
 	Vencimento       *time.Time
 	DataAlvo         *time.Time
@@ -104,19 +110,20 @@ type Ocorrencia struct {
 	SituacaoOriginal string
 	PagoEm           *time.Time
 	Origem           string
+	Observacao       string
 }
 
 // SalvarConta cria a conta ou atualiza a de mesmo nome e devolve o id.
 func (b *Banco) SalvarConta(c Conta) (int64, error) {
 	var id int64
 	err := b.db.QueryRow(`
-		INSERT INTO contas (nome, conta_hledger, dia_vencimento, dia_alvo, ativa, ordem, observacoes)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO contas (nome, conta_hledger, dia_vencimento, dia_alvo, ativa, ordem, observacoes, tags)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(nome) DO UPDATE SET conta_hledger=excluded.conta_hledger,
 			dia_vencimento=excluded.dia_vencimento, dia_alvo=excluded.dia_alvo,
-			ativa=excluded.ativa, ordem=excluded.ordem, observacoes=excluded.observacoes
+			ativa=excluded.ativa, ordem=excluded.ordem, observacoes=excluded.observacoes, tags=excluded.tags
 		RETURNING id`,
-		c.Nome, c.ContaHledger, c.DiaVencimento, c.DiaAlvo, c.Ativa, c.Ordem, c.Observacoes).Scan(&id)
+		c.Nome, c.ContaHledger, c.DiaVencimento, c.DiaAlvo, c.Ativa, c.Ordem, c.Observacoes, c.Tags).Scan(&id)
 	return id, err
 }
 
@@ -137,15 +144,16 @@ func (b *Banco) SalvarOcorrencia(o Ocorrencia) (int64, error) {
 	var id int64
 	err := b.db.QueryRow(`
 		INSERT INTO ocorrencias (conta_id, competencia, vencimento, data_alvo, valor_centavos, status,
-			pagador, contrapartida, situacao_original, pago_em, origem)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			pagador, contrapartida, situacao_original, pago_em, origem, observacao)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(conta_id, competencia) DO UPDATE SET vencimento=excluded.vencimento,
 			data_alvo=excluded.data_alvo, valor_centavos=excluded.valor_centavos, status=excluded.status,
 			pagador=excluded.pagador, contrapartida=excluded.contrapartida,
-			situacao_original=excluded.situacao_original, pago_em=excluded.pago_em, origem=excluded.origem
+			situacao_original=excluded.situacao_original, pago_em=excluded.pago_em, origem=excluded.origem,
+			observacao=excluded.observacao
 		RETURNING id`,
 		o.ContaID, o.Competencia, dataOuNulo(o.Vencimento), dataOuNulo(o.DataAlvo), o.ValorCentavos,
-		o.Status, o.Pagador, o.Contrapartida, o.SituacaoOriginal, dataOuNulo(o.PagoEm), o.Origem).Scan(&id)
+		o.Status, o.Pagador, o.Contrapartida, o.SituacaoOriginal, dataOuNulo(o.PagoEm), o.Origem, o.Observacao).Scan(&id)
 	return id, err
 }
 
@@ -160,6 +168,7 @@ func statusValido(s string) bool {
 
 // Filtro restringe a listagem de ocorrências. Campos vazios não filtram.
 type Filtro struct {
+	ID      int64
 	De, Ate string // competências AAAA-MM, inclusivas
 	Status  []string
 	Conta   string // trecho do nome
@@ -167,10 +176,14 @@ type Filtro struct {
 
 // Ocorrencias lista ocorrências em ordem de competência e de conta.
 func (b *Banco) Ocorrencias(f Filtro) ([]Ocorrencia, error) {
-	q := `SELECT o.id, o.conta_id, c.nome, c.conta_hledger, o.competencia, o.vencimento, o.data_alvo,
-			o.valor_centavos, o.status, o.pagador, o.contrapartida, o.situacao_original, o.pago_em, o.origem
+	q := `SELECT o.id, o.conta_id, c.nome, c.conta_hledger, c.tags, o.competencia, o.vencimento, o.data_alvo,
+			o.valor_centavos, o.status, o.pagador, o.contrapartida, o.situacao_original, o.pago_em, o.origem, o.observacao
 		FROM ocorrencias o JOIN contas c ON c.id = o.conta_id WHERE 1=1`
 	var args []any
+	if f.ID != 0 {
+		q += " AND o.id = ?"
+		args = append(args, f.ID)
+	}
 	if f.De != "" {
 		q += " AND o.competencia >= ?"
 		args = append(args, f.De)
@@ -200,8 +213,8 @@ func (b *Banco) Ocorrencias(f Filtro) ([]Ocorrencia, error) {
 		var o Ocorrencia
 		var venc, alvo, pago sql.NullString
 		var valor sql.NullInt64
-		if err := rows.Scan(&o.ID, &o.ContaID, &o.ContaNome, &o.ContaHledger, &o.Competencia, &venc, &alvo,
-			&valor, &o.Status, &o.Pagador, &o.Contrapartida, &o.SituacaoOriginal, &pago, &o.Origem); err != nil {
+		if err := rows.Scan(&o.ID, &o.ContaID, &o.ContaNome, &o.ContaHledger, &o.ContaTags, &o.Competencia, &venc, &alvo,
+			&valor, &o.Status, &o.Pagador, &o.Contrapartida, &o.SituacaoOriginal, &pago, &o.Origem, &o.Observacao); err != nil {
 			return nil, err
 		}
 		o.Vencimento, o.DataAlvo, o.PagoEm = lerData(venc), lerData(alvo), lerData(pago)
@@ -216,7 +229,7 @@ func (b *Banco) Ocorrencias(f Filtro) ([]Ocorrencia, error) {
 
 // Contas lista as contas em ordem.
 func (b *Banco) Contas() ([]Conta, error) {
-	rows, err := b.db.Query(`SELECT id, nome, conta_hledger, dia_vencimento, dia_alvo, ativa, ordem, observacoes
+	rows, err := b.db.Query(`SELECT id, nome, conta_hledger, dia_vencimento, dia_alvo, ativa, ordem, observacoes, tags
 		FROM contas ORDER BY ordem, nome`)
 	if err != nil {
 		return nil, err
@@ -226,7 +239,7 @@ func (b *Banco) Contas() ([]Conta, error) {
 	for rows.Next() {
 		var c Conta
 		var venc, alvo sql.NullInt64
-		if err := rows.Scan(&c.ID, &c.Nome, &c.ContaHledger, &venc, &alvo, &c.Ativa, &c.Ordem, &c.Observacoes); err != nil {
+		if err := rows.Scan(&c.ID, &c.Nome, &c.ContaHledger, &venc, &alvo, &c.Ativa, &c.Ordem, &c.Observacoes, &c.Tags); err != nil {
 			return nil, err
 		}
 		if venc.Valid {
@@ -271,4 +284,34 @@ func repetir(s string, n int) string {
 		out += s
 	}
 	return out
+}
+
+// Obter devolve uma ocorrência pelo id.
+func (b *Banco) Obter(id int64) (Ocorrencia, error) {
+	l, err := b.Ocorrencias(Filtro{ID: id})
+	if err != nil {
+		return Ocorrencia{}, err
+	}
+	if len(l) == 0 {
+		return Ocorrencia{}, ErrNaoEncontrada
+	}
+	return l[0], nil
+}
+
+// ErrNaoEncontrada indica id inexistente.
+var ErrNaoEncontrada = errors.New("não encontrada")
+
+// StatusValido diz se o status é aceito.
+func StatusValido(s string) bool { return statusValido(s) }
+
+// AtivarConta liga ou desliga uma conta.
+func (b *Banco) AtivarConta(id int64, ativa bool) error {
+	r, err := b.db.Exec(`UPDATE contas SET ativa = ? WHERE id = ?`, ativa, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := r.RowsAffected(); n == 0 {
+		return ErrNaoEncontrada
+	}
+	return nil
 }

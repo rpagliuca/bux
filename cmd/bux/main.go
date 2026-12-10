@@ -2,23 +2,35 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
+	"log"
+	"net/http"
 	"os"
 	"sort"
 	"strings"
 	"text/tabwriter"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/rpagliuca/bux/internal/app"
 	"github.com/rpagliuca/bux/internal/banco"
+	"github.com/rpagliuca/bux/internal/ferramentas"
 	"github.com/rpagliuca/bux/internal/journal"
 	"github.com/rpagliuca/bux/internal/planilha"
+	"github.com/rpagliuca/bux/internal/servidor"
+	"github.com/rpagliuca/bux/web"
 )
 
 const uso = `bux: contas a pagar e finanças sobre hledger
 
 Uso:
+  bux servir            -dados DIR [-endereco 127.0.0.1:8799] [-git]   API + frontend
+  bux mcp               -dados DIR [-git]                              servidor MCP (stdio)
+  bux importar-extrato  -dados DIR [-simular] CONTA arquivo.csv         hledger import com regras/CONTA.rules
   bux importar-planilha -banco bux.db -config config.json planilha.csv
-  bux gerar-journal     -banco bux.db -dir journals [-origem planilha]
+  bux gerar-journal     -dados DIR                                     regrava journals/bux*.journal
   bux agenda            -banco bux.db [-de AAAA-MM] [-ate AAAA-MM] [-status a_pagar,pago] [-conta trecho]
   bux resumo            -banco bux.db [-de AAAA-MM] [-ate AAAA-MM]
 `
@@ -30,6 +42,12 @@ func main() {
 	}
 	var err error
 	switch os.Args[1] {
+	case "servir":
+		err = servir(os.Args[2:])
+	case "mcp":
+		err = rodarMCP(os.Args[2:])
+	case "importar-extrato":
+		err = importarExtrato(os.Args[2:])
 	case "importar-planilha":
 		err = importarPlanilha(os.Args[2:])
 	case "gerar-journal":
@@ -86,33 +104,71 @@ func importarPlanilha(args []string) error {
 	return nil
 }
 
+func flagsDados(fs *flag.FlagSet) (*string, *string, *bool) {
+	return fs.String("dados", ".", "diretório de dados (bux.db, principal.journal, journals/)"),
+		fs.String("hledger", "hledger", "binário do hledger"),
+		fs.Bool("git", false, "commit no diretório de dados a cada alteração")
+}
+
 func gerarJournal(args []string) error {
 	fs := flag.NewFlagSet("gerar-journal", flag.ExitOnError)
-	caminhoBanco := fs.String("banco", "bux.db", "arquivo SQLite")
-	dir := fs.String("dir", "journals", "diretório dos journals gerados")
-	origem := fs.String("origem", "planilha", "origem das ocorrências")
+	dados, bin, git := flagsDados(fs)
 	fs.Parse(args)
-	b, err := banco.Abrir(*caminhoBanco)
+	a, err := app.Abrir(*dados, *bin, *git)
 	if err != nil {
 		return err
 	}
-	defer b.Fechar()
-	os_, err := b.Ocorrencias(banco.Filtro{Status: []string{banco.StatusPago}})
+	defer a.Fechar()
+	if err := a.Regravar("journals regravados"); err != nil {
+		return err
+	}
+	n, err := a.Banco.Ocorrencias(banco.Filtro{Status: []string{banco.StatusPago}})
+	fmt.Printf("journals regravados (%d ocorrências pagas)\n", len(n))
+	return err
+}
+
+func servir(args []string) error {
+	fs := flag.NewFlagSet("servir", flag.ExitOnError)
+	dados, bin, git := flagsDados(fs)
+	endereco := fs.String("endereco", "127.0.0.1:8799", "endereço (só loopback: não há login)")
+	fs.Parse(args)
+	a, err := app.Abrir(*dados, *bin, *git)
 	if err != nil {
 		return err
 	}
-	var daOrigem []banco.Ocorrencia
-	for _, o := range os_ {
-		if o.Origem == *origem {
-			daOrigem = append(daOrigem, o)
-		}
-	}
-	arquivos, n, err := journal.Gerar(*dir, *origem, daOrigem)
+	defer a.Fechar()
+	log.Printf("bux em http://%s (dados %s)", *endereco, *dados)
+	return http.ListenAndServe(*endereco, servidor.Novo(a, web.Handler()))
+}
+
+func rodarMCP(args []string) error {
+	fs := flag.NewFlagSet("mcp", flag.ExitOnError)
+	dados, bin, git := flagsDados(fs)
+	fs.Parse(args)
+	a, err := app.Abrir(*dados, *bin, *git)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("%d transações em %d arquivos em %s (inclua %s no journal principal)\n", n, len(arquivos)-1, *dir, arquivos[0])
-	return nil
+	defer a.Fechar()
+	return ferramentas.Novo(a).Servidor().Run(context.Background(), &mcp.StdioTransport{})
+}
+
+func importarExtrato(args []string) error {
+	fs := flag.NewFlagSet("importar-extrato", flag.ExitOnError)
+	dados, bin, git := flagsDados(fs)
+	simular := fs.Bool("simular", false, "só mostra o que seria importado")
+	fs.Parse(args)
+	if fs.NArg() != 2 {
+		return fmt.Errorf("informe CONTA e o arquivo CSV")
+	}
+	a, err := app.Abrir(*dados, *bin, *git)
+	if err != nil {
+		return err
+	}
+	defer a.Fechar()
+	r, err := a.ImportarExtrato(context.Background(), fs.Arg(0), fs.Arg(1), *simular)
+	fmt.Print(r.Saida)
+	return err
 }
 
 func filtroDe(fs *flag.FlagSet, args []string) (string, banco.Filtro) {

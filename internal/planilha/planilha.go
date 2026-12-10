@@ -30,6 +30,17 @@ type Situacao struct {
 // ContaConfig ajusta uma conta pelo nome da linha.
 type ContaConfig struct {
 	Hledger string `json:"hledger"`
+	Tags    string `json:"tags,omitempty"` // tags do hledger, como "imovel:centro"
+}
+
+// Ajuste corrige uma ocorrência específica depois da leitura.
+type Ajuste struct {
+	Conta         string `json:"conta"`
+	Competencia   string `json:"competencia"`
+	Status        string `json:"status,omitempty"`
+	Pagador       string `json:"pagador,omitempty"`
+	Contrapartida string `json:"contrapartida,omitempty"`
+	Observacao    string `json:"observacao,omitempty"`
 }
 
 // Config descreve a planilha e a tradução para o bux.
@@ -43,6 +54,7 @@ type Config struct {
 	// primeira coluna dele ("HO"), quando o cabeçalho está errado.
 	CorrigirMeses map[string]string `json:"corrigir_meses"`
 	IgnorarLinhas []string          `json:"ignorar_linhas"`
+	Ajustes       []Ajuste          `json:"ajustes"`
 }
 
 // LerConfig lê a configuração em JSON.
@@ -161,10 +173,49 @@ func Ler(r io.Reader, cfg Config) (*Resultado, error) {
 		res.Linhas = append(res.Linhas, linha)
 		res.Contas[nome] = contaDaLinha(linha, cfg)
 	}
+	res.Avisos = append(res.Avisos, aplicarAjustes(res, cfg)...)
 	for s, n := range desconhecidas {
 		res.Avisos = append(res.Avisos, fmt.Sprintf("situação sem tradução na configuração (vira %q): %q em %d meses", banco.StatusDesconhecido, s, n))
 	}
 	return res, nil
+}
+
+func aplicarAjustes(res *Resultado, cfg Config) []string {
+	var avisos []string
+	for _, a := range cfg.Ajustes {
+		achou := false
+		for li := range res.Linhas {
+			if res.Linhas[li].Nome != a.Conta {
+				continue
+			}
+			for oi := range res.Linhas[li].Ocorrencias {
+				o := &res.Linhas[li].Ocorrencias[oi]
+				if o.Competencia != a.Competencia {
+					continue
+				}
+				achou = true
+				if a.Status != "" {
+					o.Status = a.Status
+				}
+				if a.Pagador != "" {
+					o.Pagador = a.Pagador
+				}
+				if a.Contrapartida != "" {
+					o.Contrapartida = a.Contrapartida
+				}
+				if a.Observacao != "" {
+					o.Observacao = a.Observacao
+				}
+				if o.Status == banco.StatusPago && o.Contrapartida == "" {
+					o.Contrapartida = cfg.ContrapartidaPadrao
+				}
+			}
+		}
+		if !achou {
+			avisos = append(avisos, fmt.Sprintf("ajuste sem ocorrência: %q em %s", a.Conta, a.Competencia))
+		}
+	}
+	return avisos
 }
 
 // contaDaLinha deriva a conta: dias da ocorrência mais recente com dia
@@ -174,6 +225,7 @@ func contaDaLinha(l Linha, cfg Config) banco.Conta {
 	if cc, ok := cfg.Contas[l.Nome]; ok && cc.Hledger != "" {
 		c.ContaHledger = cc.Hledger
 	}
+	c.Tags = cfg.Contas[l.Nome].Tags
 	maisRecente := ""
 	for _, o := range l.Ocorrencias {
 		if o.Competencia > maisRecente {

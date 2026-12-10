@@ -93,11 +93,11 @@ func TestGravarEGerarJournal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(pagas) != 5 {
+	if len(pagas) != 6 {
 		t.Fatalf("pagas = %d", len(pagas))
 	}
 	arquivos, n, err := journal.Gerar(filepath.Join(dir, "j"), cfg.Origem, pagas)
-	if err != nil || n != 5 || len(arquivos) != 3 {
+	if err != nil || n != 6 || len(arquivos) != 3 {
 		t.Fatalf("gerar: %v %d %v", err, n, arquivos)
 	}
 	j, _ := os.ReadFile(filepath.Join(dir, "j", "exemplo-2025.journal"))
@@ -110,4 +110,19 @@ func TestGravarEGerarJournal(t *testing.T) {
 			t.Errorf("journal sem %q:\n%s", esperado, j)
 		}
 	}
+}
+
+func TestAjuste(t *testing.T) {
+	res, _ := ler(t)
+	for _, l := range res.Linhas {
+		for _, o := range l.Ocorrencias {
+			if l.Nome == "Energia Exemplo" && o.Competencia == "2025-03" {
+				if o.Status != "pago" || o.Observacao != "confirmado à parte" || o.Contrapartida != "ativos:a conciliar" {
+					t.Fatalf("ajuste não aplicado: %+v", o)
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("ocorrência não encontrada")
 }

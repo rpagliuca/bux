@@ -1,12 +1,38 @@
 {
   "origem": "exemplo",
   "situacoes": {
-    "Pago": {"status": "pago"},
-    "A pagar": {"status": "a_pagar"},
-    "Sem consumo": {"status": "sem_consumo"},
-    "Serviço cancelado": {"status": "cancelado"},
-    "Fulana": {"status": "pago_por_terceiro", "pagador": "Fulana"},
-    "Descontado do salário": {"status": "pago", "contrapartida": "receitas:salário"}
+    "Pago": {
+      "status": "pago"
+    },
+    "A pagar": {
+      "status": "a_pagar"
+    },
+    "Sem consumo": {
+      "status": "sem_consumo"
+    },
+    "Serviço cancelado": {
+      "status": "cancelado"
+    },
+    "Fulana": {
+      "status": "pago_por_terceiro",
+      "pagador": "Fulana"
+    },
+    "Descontado do salário": {
+      "status": "pago",
+      "contrapartida": "receitas:salário"
+    }
   },
-  "contas": {"Aluguel Exemplo": {"hledger": "despesas:moradia:aluguel"}}
+  "contas": {
+    "Aluguel Exemplo": {
+      "hledger": "despesas:moradia:aluguel"
+    }
+  },
+  "ajustes": [
+    {
+      "conta": "Energia Exemplo",
+      "competencia": "2025-03",
+      "status": "pago",
+      "observacao": "confirmado à parte"
+    }
+  ]
 }

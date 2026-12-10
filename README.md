@@ -18,33 +18,45 @@ pessoa ficam em repositórios dela.
 - **Transação** (hledger): cada ocorrência `pago` com valor vira uma transação com a tag
   `bux:<id da ocorrência>`, a competência e a origem da data.
 
-## Estado atual
+## O que tem
 
-- `bux importar-planilha`: importa uma planilha-calendário exportada em CSV (uma linha por conta,
-  um bloco de colunas por mês, mês mais recente à esquerda ou à direita). Cabeçalho de mês
-  incoerente com os vizinhos é corrigido e avisado; a tradução de cada texto da coluna Situação
-  para status, pagador e contrapartida vem de um JSON (exemplo em
-  [`internal/planilha/testdata/config.json`](internal/planilha/testdata/config.json)).
-  Reimportar substitui as ocorrências da mesma origem.
-- `bux gerar-journal`: escreve as ocorrências pagas em `<origem>-AAAA.journal` e um
-  `<origem>.journal` que inclui todos. Data da transação: pagamento, senão data alvo, senão
-  vencimento, senão o dia 1 da competência (a tag `data:` diz qual).
-- `bux agenda` e `bux resumo`: listagem e totais por mês no terminal.
+- **Frontend** (`bux servir`, só loopback, sem login): Agenda do mês (status, pagar com valor e
+  data, observação, gerar o mês), Painel (gráficos mensais por grupo de contas, despesas × dívidas
+  pagas × receitas, maiores grupos, casas por cidade), Relatórios (qualquer relatório do hledger,
+  com atalhos), Conciliação e Contas.
+- **MCP** (`bux mcp`, stdio): `agenda`, `resumo_do_mes`, `marcar_pago`, `alterar_ocorrencia`,
+  `gerar_mes`, `listar_contas`, `relatorio_hledger`, `importar_extrato`, `conciliacao`.
+- **Journals**: cada ocorrência `pago` com valor vira uma transação em `journals/bux-AAAA.journal`
+  (regravados a cada alteração; com `-git`, commit no diretório de dados). A data é a do pagamento,
+  senão a data alvo, o vencimento ou o dia 1 da competência (a tag `data:` diz qual).
+- **Extratos**: `bux importar-extrato CONTA arquivo.csv` roda `hledger import` com
+  `regras/CONTA.rules` para `journals/extratos.journal`, sem duplicar ([exemplos](exemplos/regras)).
+- **Conciliação**: o pagamento da agenda sai de `ativos:a conciliar` e o extrato entra nela; o
+  saldo zera quando os dois lados existem. O relatório pareia por valor e data e mostra o que sobra
+  de cada lado.
+- **Migração de planilha**: `bux importar-planilha` lê uma planilha-calendário em CSV (uma linha
+  por conta, um bloco de colunas por mês), com um JSON que traduz cada texto da coluna Situação para
+  status, pagador e contrapartida, dá a conta do hledger e as tags de cada linha e corrige
+  ocorrências específicas (`ajustes`). Exemplo em
+  [`internal/planilha/testdata/config.json`](internal/planilha/testdata/config.json).
 
-Próximos passos: frontend web com relatórios do hledger e gráficos, servidor MCP, importação de
-extratos (regras CSV do hledger) e conciliação extrato × ocorrência.
+Status de uma ocorrência: `a_pagar`, `pago`, `sem_consumo`, `pago_por_terceiro`, `cancelado`,
+`previsao`, `desconhecido`, `em_cancelamento` (cancelamento pedido; pode vir residual) e
+`em_contratacao` (a cobrança pode começar). Gerar o mês repete `pago_por_terceiro`, `previsao`,
+`em_cancelamento` e `em_contratacao` do mês anterior e estima o valor pelo último conhecido.
 
 ## Usar
 
 ```bash
-go build -o bux ./cmd/bux
-./bux importar-planilha -banco bux.db -config config.json planilha.csv
-./bux gerar-journal -banco bux.db -dir journals
-hledger -f principal.journal bal -M   # com "include journals/planilha.journal" no principal
+make build                                   # frontend (npm) + binário
+./bux servir -dados DIR -git                 # http://127.0.0.1:8799
+claude mcp add bux -- "$PWD/bux" mcp -dados DIR -git
 ```
 
-O journal principal precisa de `decimal-mark ,` e `commodity R$ 1.000,00`: os valores saem no
-formato brasileiro.
+O diretório de dados tem `bux.db`, `principal.journal` (que inclui `journals/bux.journal`,
+`journals/extratos.journal` e o que mais você quiser), `regras/` e `extratos/`. O journal
+principal precisa de `decimal-mark ,`, `commodity R$ 1.000,00` e dos tipos de conta
+(`account ativos ; type: A`, e assim por diante), porque os nomes são em português.
 
 ## Desenvolver
 
