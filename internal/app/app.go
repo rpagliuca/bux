@@ -453,3 +453,17 @@ func Prazo(o banco.Ocorrencia) *time.Time {
 	}
 	return o.Vencimento
 }
+
+// RegrasDeExtrato lista as contas que têm regras de importação (regras/<conta>.rules).
+func (a *App) RegrasDeExtrato() ([]string, error) {
+	l, err := filepath.Glob(filepath.Join(a.Dados, "regras", "*.rules"))
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, f := range l {
+		out = append(out, strings.TrimSuffix(filepath.Base(f), ".rules"))
+	}
+	sort.Strings(out)
+	return out, nil
+}

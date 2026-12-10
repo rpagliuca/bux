@@ -1,1 +1,1 @@
-{"root":["./src/Agenda.tsx","./src/App.tsx","./src/Conciliacao.tsx","./src/Contas.tsx","./src/Edicao.tsx","./src/Historico.tsx","./src/Logotipo.tsx","./src/Painel.tsx","./src/Relatorios.tsx","./src/api.ts","./src/main.tsx"],"version":"5.8.3"}
+{"root":["./src/Agenda.tsx","./src/App.tsx","./src/Conciliacao.tsx","./src/Contas.tsx","./src/Edicao.tsx","./src/Extratos.tsx","./src/Historico.tsx","./src/Logotipo.tsx","./src/Painel.tsx","./src/Relatorios.tsx","./src/api.ts","./src/main.tsx"],"version":"5.8.3"}

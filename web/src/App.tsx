@@ -4,6 +4,7 @@ import Agenda from "./Agenda"
 import Conciliacao from "./Conciliacao"
 import Contas from "./Contas"
 import Historico from "./Historico"
+import Extratos from "./Extratos"
 import Painel from "./Painel"
 import Relatorios from "./Relatorios"
 
@@ -11,6 +12,7 @@ const ABAS = [
   { id: "agenda", rotulo: "Agenda" },
   { id: "painel", rotulo: "Painel" },
   { id: "relatorios", rotulo: "Relatórios" },
+  { id: "extratos", rotulo: "Extratos" },
   { id: "conciliacao", rotulo: "Conciliação" },
   { id: "contas", rotulo: "Contas" },
   { id: "historico", rotulo: "Histórico" },
@@ -45,6 +47,7 @@ export default function App() {
       {aba === "agenda" && <Agenda />}
       {aba === "painel" && <Painel />}
       {aba === "relatorios" && <Relatorios />}
+      {aba === "extratos" && <Extratos />}
       {aba === "conciliacao" && <Conciliacao />}
       {aba === "contas" && <Contas />}
       {aba === "historico" && <Historico />}

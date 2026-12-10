@@ -6,7 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,6 +30,8 @@ func Novo(a *app.App, frontend http.Handler) http.Handler {
 	mux.HandleFunc("POST /api/contas", s.criarConta)
 	mux.HandleFunc("POST /api/historico/{id}/desfazer", s.desfazerEvento)
 	mux.HandleFunc("GET /api/contas-hledger", s.contasHledger)
+	mux.HandleFunc("GET /api/extratos/regras", s.regras)
+	mux.HandleFunc("POST /api/extratos", s.importarExtrato)
 	mux.HandleFunc("POST /api/meses/{competencia}", s.gerarMes)
 	mux.HandleFunc("GET /api/historico", s.historico)
 	mux.HandleFunc("DELETE /api/meses/{competencia}/geradas", s.desfazer)
@@ -367,4 +372,55 @@ func (s *servidor) contasHledger(w http.ResponseWriter, r *http.Request) {
 	}
 	sort.Strings(out)
 	responder(w, http.StatusOK, out)
+}
+
+func (s *servidor) regras(w http.ResponseWriter, r *http.Request) {
+	l, err := s.a.RegrasDeExtrato()
+	if err != nil {
+		falhar(w, err)
+		return
+	}
+	responder(w, http.StatusOK, l)
+}
+
+// importarExtrato recebe o arquivo do extrato (multipart: conta, simular, arquivo) e roda o hledger import.
+func (s *servidor) importarExtrato(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 20<<20)
+	if err := r.ParseMultipartForm(20 << 20); err != nil {
+		falhar(w, err)
+		return
+	}
+	arq, cab, err := r.FormFile("arquivo")
+	if err != nil {
+		falhar(w, errors.New("envie o arquivo do extrato"))
+		return
+	}
+	defer arq.Close()
+	nome := filepath.Base(cab.Filename)
+	if nome == "." || nome == "/" || strings.HasPrefix(nome, ".") {
+		falhar(w, errors.New("nome de arquivo inválido"))
+		return
+	}
+	dir, err := os.MkdirTemp("", "bux-extrato-")
+	if err != nil {
+		falhar(w, err)
+		return
+	}
+	defer os.RemoveAll(dir)
+	caminho := filepath.Join(dir, nome)
+	f, err := os.Create(caminho)
+	if err == nil {
+		_, err = io.Copy(f, arq)
+		f.Close()
+	}
+	if err != nil {
+		falhar(w, err)
+		return
+	}
+	res, err := s.a.ImportarExtrato(ctx(r), r.FormValue("conta"), caminho, r.FormValue("simular") == "true")
+	if err != nil {
+		responder(w, http.StatusBadRequest, map[string]string{"erro": err.Error(), "saida": res.Saida})
+		return
+	}
+	responder(w, http.StatusOK, res)
 }

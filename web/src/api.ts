@@ -57,6 +57,17 @@ export const api = {
   criarConta: (c: Record<string, unknown>) => req<Conta>("/api/contas", { method: "POST", body: JSON.stringify(c) }),
   alterarConta: (id: number, c: Record<string, unknown>) => req<Conta>(`/api/contas/${id}`, { method: "PATCH", body: JSON.stringify(c) }),
   desfazer: (evento: number) => req<Ocorrencia>(`/api/historico/${evento}/desfazer`, { method: "POST" }),
+  regrasExtrato: () => req<string[]>("/api/extratos/regras"),
+  importarExtrato: async (conta: string, arquivo: File, simular: boolean) => {
+    const fd = new FormData()
+    fd.append("conta", conta)
+    fd.append("simular", String(simular))
+    fd.append("arquivo", arquivo)
+    const r = await fetch("/api/extratos", { method: "POST", body: fd })
+    const corpo = await r.json()
+    if (!r.ok) throw Object.assign(new Error(corpo.erro ?? r.statusText), { saida: corpo.saida as string | undefined })
+    return corpo as { saida: string; simular: boolean }
+  },
   contasHledger: () => req<string[]>("/api/contas-hledger"),
   historico: (p: Record<string, string>) => req<Evento[]>(`/api/historico?${qs(p)}`),
 }
