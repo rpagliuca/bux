@@ -232,6 +232,8 @@ type ContaMCP struct {
 	DiaVencimento *int   `json:"dia_vencimento"`
 	DiaAlvo       *int   `json:"dia_alvo"`
 	Ativa         bool   `json:"ativa"`
+	Tags          string `json:"tags,omitempty"`
+	TetoCentavos  *int64 `json:"teto_centavos,omitempty"`
 }
 
 // Contas embrulha a lista.
@@ -249,7 +251,7 @@ func (f *Ferramentas) contas(_ context.Context, _ *mcp.CallToolRequest, in SoAti
 	out := Contas{Contas: []ContaMCP{}}
 	for _, c := range l {
 		if c.Ativa || in.Todas {
-			out.Contas = append(out.Contas, ContaMCP{c.ID, c.Nome, c.ContaHledger, c.DiaVencimento, c.DiaAlvo, c.Ativa})
+			out.Contas = append(out.Contas, ContaMCP{c.ID, c.Nome, c.ContaHledger, c.DiaVencimento, c.DiaAlvo, c.Ativa, c.Tags, c.TetoCentavos})
 		}
 	}
 	return nil, out, err

@@ -81,6 +81,15 @@ func Abrir(caminho string) (*Banco, error) {
 		db.Close()
 		return nil, err
 	}
+	// nome_origem: o nome da conta na planilha, para reimportar mesmo depois de renomeada no bux.
+	if err := b.colunaNova("contas", "nome_origem", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if _, err := db.Exec(`UPDATE contas SET nome_origem = nome WHERE nome_origem = '' AND id IN (SELECT conta_id FROM ocorrencias WHERE origem NOT IN ('manual', 'bux'))`); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return b, nil
 }
 
@@ -122,17 +131,24 @@ type Ocorrencia struct {
 	Observacao       string
 }
 
-// SalvarConta cria a conta ou atualiza a de mesmo nome e devolve o id.
+// SalvarConta é usada pela importação: atualiza a conta que veio com esse nome da
+// origem (mesmo que já tenha sido renomeada no bux, o nome atual é mantido), ou a de
+// mesmo nome, ou cria uma nova. Devolve o id.
 func (b *Banco) SalvarConta(c Conta) (int64, error) {
 	var id int64
-	err := b.db.QueryRow(`
-		INSERT INTO contas (nome, conta_hledger, dia_vencimento, dia_alvo, ativa, ordem, observacoes, tags)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(nome) DO UPDATE SET conta_hledger=excluded.conta_hledger,
-			dia_vencimento=excluded.dia_vencimento, dia_alvo=excluded.dia_alvo,
-			ativa=excluded.ativa, ordem=excluded.ordem, observacoes=excluded.observacoes, tags=excluded.tags
-		RETURNING id`,
-		c.Nome, c.ContaHledger, c.DiaVencimento, c.DiaAlvo, c.Ativa, c.Ordem, c.Observacoes, c.Tags).Scan(&id)
+	err := b.db.QueryRow(`SELECT id FROM contas WHERE nome_origem = ? UNION ALL SELECT id FROM contas WHERE nome = ? LIMIT 1`, c.Nome, c.Nome).Scan(&id)
+	switch {
+	case err == sql.ErrNoRows:
+		err = b.db.QueryRow(`
+			INSERT INTO contas (nome, conta_hledger, dia_vencimento, dia_alvo, ativa, ordem, observacoes, tags, nome_origem)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+			c.Nome, c.ContaHledger, c.DiaVencimento, c.DiaAlvo, c.Ativa, c.Ordem, c.Observacoes, c.Tags, c.Nome).Scan(&id)
+		return id, err
+	case err != nil:
+		return 0, err
+	}
+	_, err = b.db.Exec(`UPDATE contas SET conta_hledger=?, dia_vencimento=?, dia_alvo=?, ativa=?, ordem=?, observacoes=?, tags=?, nome_origem=? WHERE id=?`,
+		c.ContaHledger, c.DiaVencimento, c.DiaAlvo, c.Ativa, c.Ordem, c.Observacoes, c.Tags, c.Nome, id)
 	return id, err
 }
 

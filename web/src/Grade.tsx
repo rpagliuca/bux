@@ -41,6 +41,20 @@ export default function Grade() {
       .sort((a, b) => a[0].localeCompare(b[0]))
   }, [lista, busca, soComAPagar])
 
+  function baixarCSV() {
+    const q = (v: string) => `"${v.replace(/"/g, '""')}"`
+    const linhasCSV = [["conta", ...meses.flatMap((m) => [m, `${m} status`])].map(q).join(",")]
+    for (const [conta, m] of linhas) {
+      linhasCSV.push([q(conta), ...meses.flatMap((c) => {
+        const o = m.get(c)
+        return [o?.valor_centavos != null ? (o.valor_centavos / 100).toFixed(2) : "", o ? q(STATUS[o.status]?.rotulo ?? o.status) : ""]
+      })].join(","))
+    }
+    const url = URL.createObjectURL(new Blob(["\ufeff" + linhasCSV.join("\n")], { type: "text/csv" }))
+    Object.assign(document.createElement("a"), { href: url, download: `bux-grade-${inicio}-a-${fim}.csv` }).click()
+    URL.revokeObjectURL(url)
+  }
+
   const total = (c: string) => lista.filter((o) => o.competencia === c && !["pago_por_terceiro", "cancelado", "sem_consumo"].includes(o.status))
     .reduce((s, o) => s + (o.valor_centavos ?? 0), 0)
 
@@ -55,6 +69,7 @@ export default function Grade() {
           {[6, 12, 18, 24].map((x) => <option key={x} value={x}>{x} meses</option>)}
         </select>
         <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="buscar conta…" className="campo !w-44" />
+        <button className="btn" onClick={baixarCSV} title="A grade visível em CSV (valores em reais e status)">CSV</button>
         <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={soComAPagar} onChange={(e) => setSoComAPagar(e.target.checked)} /> só com algo a pagar</label>
       </div>
       <div className="flex flex-wrap gap-2 text-xs">

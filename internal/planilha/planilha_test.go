@@ -96,6 +96,28 @@ func TestGravarEGerarJournal(t *testing.T) {
 			t.Fatalf("reimportar mudou os ids ou a quantidade: %d → %d", len(primeiros), len(l))
 		}
 	}
+	// Renomear no bux e reimportar não recria a conta com o nome antigo.
+	contas, _ := b.Contas()
+	c := contas[0]
+	antigo := c.Nome
+	c.Nome = "Renomeada no bux"
+	if err := b.AtualizarConta(c); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Gravar(b, res, cfg.Origem); err != nil {
+		t.Fatal(err)
+	}
+	depois, _ := b.Contas()
+	if len(depois) != len(contas) {
+		t.Fatalf("reimportar depois de renomear criou conta: %d → %d", len(contas), len(depois))
+	}
+	for _, x := range depois {
+		if x.Nome == antigo {
+			t.Errorf("voltou o nome antigo %q", antigo)
+		}
+	}
+	c.Nome = antigo
+	b.AtualizarConta(c)
 	pagas, err := b.Ocorrencias(banco.Filtro{Status: []string{"pago"}})
 	if err != nil {
 		t.Fatal(err)

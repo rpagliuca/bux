@@ -1,5 +1,5 @@
 import { Assinatura } from "./Logotipo"
-import { useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useState } from "react"
 import { api } from "./api"
 import Agenda from "./Agenda"
 import Conciliacao from "./Conciliacao"
@@ -7,8 +7,9 @@ import Contas from "./Contas"
 import Historico from "./Historico"
 import Extratos from "./Extratos"
 import Grade from "./Grade"
-import Painel from "./Painel"
 import Relatorios from "./Relatorios"
+// O painel traz a biblioteca de gráficos: carrega só quando a aba é aberta.
+const Painel = lazy(() => import("./Painel"))
 
 const ABAS = [
   { id: "agenda", rotulo: "Agenda" },
@@ -54,7 +55,7 @@ export default function App() {
       </header>
       {aba === "agenda" && <Agenda />}
       {aba === "grade" && <Grade />}
-      {aba === "painel" && <Painel />}
+      {aba === "painel" && <Suspense fallback={<p className="text-sm text-zinc-500">carregando gráficos…</p>}><Painel /></Suspense>}
       {aba === "relatorios" && <Relatorios />}
       {aba === "extratos" && <Extratos />}
       {aba === "conciliacao" && <Conciliacao />}
