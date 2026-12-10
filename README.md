@@ -24,6 +24,10 @@ pessoa ficam em repositórios dela.
   data, observação, gerar o mês), Painel (gráficos mensais por grupo de contas, despesas × dívidas
   pagas × receitas, maiores grupos, casas por cidade), Relatórios (qualquer relatório do hledger,
   com atalhos), Conciliação e Contas.
+- **Login pelo Google** (`-endereco-com-login` + `-login login.json`, desenho do
+  [rex](https://github.com/rpagliuca/rex), `docs/login.md`): frontend e API só para os e-mails
+  liberados, e o MCP remoto em `/mcp` (OAuth 2.1) para usar como conector no app do Claude. O
+  `-endereco` sem login fica só em loopback, para o MCP local.
 - **MCP** (`bux mcp`, stdio): `agenda`, `resumo_do_mes`, `marcar_pago`, `alterar_ocorrencia`,
   `gerar_mes`, `listar_contas`, `relatorio_hledger`, `importar_extrato`, `conciliacao`.
 - **Journals**: cada ocorrência `pago` com valor vira uma transação em `journals/bux-AAAA.journal`

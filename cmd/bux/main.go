@@ -18,6 +18,7 @@ import (
 	"github.com/rpagliuca/bux/internal/banco"
 	"github.com/rpagliuca/bux/internal/ferramentas"
 	"github.com/rpagliuca/bux/internal/journal"
+	"github.com/rpagliuca/bux/internal/login"
 	"github.com/rpagliuca/bux/internal/planilha"
 	"github.com/rpagliuca/bux/internal/servidor"
 	"github.com/rpagliuca/bux/web"
@@ -26,7 +27,7 @@ import (
 const uso = `bux: contas a pagar e finanças sobre hledger
 
 Uso:
-  bux servir            -dados DIR [-endereco 127.0.0.1:8799] [-git]   API + frontend
+  bux servir            -dados DIR [-endereco 127.0.0.1:8799] [-git] [-endereco-com-login 127.0.0.1:8800 -login login.json]
   bux mcp               -dados DIR [-git]                              servidor MCP (stdio)
   bux importar-extrato  -dados DIR [-simular] CONTA arquivo.csv         hledger import com regras/CONTA.rules
   bux importar-planilha -banco bux.db -config config.json planilha.csv
@@ -130,15 +131,38 @@ func gerarJournal(args []string) error {
 func servir(args []string) error {
 	fs := flag.NewFlagSet("servir", flag.ExitOnError)
 	dados, bin, git := flagsDados(fs)
-	endereco := fs.String("endereco", "127.0.0.1:8799", "endereço (só loopback: não há login)")
+	endereco := fs.String("endereco", "127.0.0.1:8799", "endereço sem login (só loopback)")
+	enderecoComLogin := fs.String("endereco-com-login", "", "endereço com login pelo Google (o que vai para o proxy/túnel)")
+	configLogin := fs.String("login", "", "configuração do login (JSON; ver docs/login.md do rex)")
 	fs.Parse(args)
+	if (*enderecoComLogin == "") != (*configLogin == "") {
+		return fmt.Errorf("-endereco-com-login e -login andam juntos")
+	}
 	a, err := app.Abrir(*dados, *bin, *git)
 	if err != nil {
 		return err
 	}
 	defer a.Fechar()
-	log.Printf("bux em http://%s (dados %s)", *endereco, *dados)
-	return http.ListenAndServe(*endereco, servidor.Novo(a, web.Handler()))
+	handler := servidor.Novo(a, web.Handler())
+	ouvir := map[string]http.Handler{*endereco: handler}
+	if *configLogin != "" {
+		l, err := login.Carregar(*configLogin)
+		if err != nil {
+			return fmt.Errorf("login: %w", err)
+		}
+		conector := ferramentas.Novo(a).Servidor()
+		l.ComConector(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return conector },
+			&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: true}))
+		l.ComPublicos("/favicon")
+		ouvir[*enderecoComLogin] = l.Proteger(handler)
+		log.Printf("login pelo Google ativo em %s (%s)", *enderecoComLogin, *configLogin)
+	}
+	falhou := make(chan error, len(ouvir))
+	for e, h := range ouvir {
+		log.Printf("bux em http://%s (dados %s)", e, *dados)
+		go func() { falhou <- http.ListenAndServe(e, h) }()
+	}
+	return <-falhou
 }
 
 func rodarMCP(args []string) error {

@@ -30,6 +30,10 @@ export type Series = { periodos: string[]; series: { conta: string; valores: num
 
 async function req<T>(caminho: string, init?: RequestInit): Promise<T> {
   const r = await fetch(caminho, { headers: { "Content-Type": "application/json" }, ...init })
+  if (r.status === 401 && r.headers.get("X-Bux-Login") === "necessario") {
+    location.href = `/login/google?voltar=${encodeURIComponent(location.pathname + location.hash)}`
+    throw new Error("login necessário")
+  }
   const corpo = await r.json()
   if (!r.ok) throw new Error(corpo.erro ?? r.statusText)
   return corpo as T
