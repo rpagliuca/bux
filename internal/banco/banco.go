@@ -16,7 +16,8 @@ import (
 
 // Status de uma ocorrência mensal.
 const (
-	StatusAPagar          = "a_pagar"           // ainda não paga
+	StatusAPagar          = "a_pagar"           // conta chegou (valor conhecido), ainda não paga
+	StatusAFaturar        = "a_faturar"         // conta ainda não chegou: valor estimado
 	StatusPago            = "pago"              // paga por mim (gera transação no hledger)
 	StatusSemConsumo      = "sem_consumo"       // nada a pagar no mês
 	StatusPagoPorTerceiro = "pago_por_terceiro" // outra pessoa pagou (não gera transação)
@@ -29,7 +30,7 @@ const (
 )
 
 // StatusValidos lista os status aceitos.
-var StatusValidos = []string{StatusAPagar, StatusPago, StatusSemConsumo, StatusPagoPorTerceiro, StatusCancelado, StatusPrevisao, StatusDesconhecido, StatusEmCancelamento, StatusEmContratacao, StatusForaDoControle}
+var StatusValidos = []string{StatusAFaturar, StatusAPagar, StatusPago, StatusSemConsumo, StatusPagoPorTerceiro, StatusCancelado, StatusPrevisao, StatusDesconhecido, StatusEmCancelamento, StatusEmContratacao, StatusForaDoControle}
 
 const esquema = `
 PRAGMA foreign_keys = ON;
@@ -572,7 +573,7 @@ type Mes struct {
 	Contas      int    `json:"contas"`
 	Previsto    int64  `json:"previsto"` // tudo que você paga: a pagar + pago + previsões e afins
 	Pago        int64  `json:"pago"`
-	APagar      int64  `json:"a_pagar"`
+	APagar      int64  `json:"a_pagar"` // a pagar + a faturar
 	Terceiros   int64  `json:"terceiros"` // pago por terceiro
 	NAPagar     int    `json:"n_a_pagar"`
 }
@@ -583,9 +584,9 @@ func (b *Banco) Meses(de, ate string) ([]Mes, error) {
 		SELECT competencia, count(*),
 			sum(CASE WHEN status NOT IN ('pago_por_terceiro','cancelado','sem_consumo','fora_do_controle') THEN ifnull(valor_centavos,0) ELSE 0 END),
 			sum(CASE WHEN status = 'pago' THEN ifnull(valor_centavos,0) ELSE 0 END),
-			sum(CASE WHEN status = 'a_pagar' THEN ifnull(valor_centavos,0) ELSE 0 END),
+			sum(CASE WHEN status IN ('a_pagar','a_faturar') THEN ifnull(valor_centavos,0) ELSE 0 END),
 			sum(CASE WHEN status = 'pago_por_terceiro' THEN ifnull(valor_centavos,0) ELSE 0 END),
-			sum(CASE WHEN status = 'a_pagar' THEN 1 ELSE 0 END)
+			sum(CASE WHEN status IN ('a_pagar','a_faturar') THEN 1 ELSE 0 END)
 		FROM ocorrencias WHERE (? = '' OR competencia >= ?) AND (? = '' OR competencia <= ?)
 		GROUP BY competencia ORDER BY competencia`, de, de, ate, ate)
 	if err != nil {

@@ -100,6 +100,10 @@ func (a *App) AlterarOcorrencia(ctx context.Context, id int64, alt Alteracao) (o
 	}
 	if alt.ValorCentavos != nil {
 		o.ValorCentavos = alt.ValorCentavos
+		// A conta chegou: informar o valor de uma ocorrência a faturar a torna a pagar.
+		if alt.Status == nil && o.Status == banco.StatusAFaturar {
+			o.Status = banco.StatusAPagar
+		}
 	}
 	for _, d := range []struct {
 		campo string
@@ -253,8 +257,8 @@ func (a *App) GerarMes(ctx context.Context, competencia string) (criadas []banco
 		if !c.Ativa || tem[c.ID] {
 			continue
 		}
-		// Quem paga vem da conta: fica a pagar, para lembrar a pessoa e marcar quando ela pagar.
-		o := banco.Ocorrencia{ContaID: c.ID, Competencia: competencia, Status: banco.StatusAPagar, Origem: "bux", Pagador: c.Pagador,
+		// Nasce a faturar (valor estimado até a conta chegar). Quem paga vem da conta, para lembrar a pessoa.
+		o := banco.Ocorrencia{ContaID: c.ID, Competencia: competencia, Status: banco.StatusAFaturar, Origem: "bux", Pagador: c.Pagador,
 			Vencimento: diaNoMes(ini, c.DiaVencimento), DataAlvo: diaNoMes(ini, c.DiaAlvo), ValorCentavos: ultimo[c.ID]}
 		if o.ValorCentavos != nil {
 			o.Observacao = "valor estimado (mediana dos últimos 3 meses)"
@@ -498,7 +502,7 @@ func (a *App) ResumoDoMes(competencia string, hoje time.Time) (Resumo, error) {
 		if o.ValorCentavos != nil {
 			t.Centavo += *o.ValorCentavos
 		}
-		if o.Status == banco.StatusAPagar {
+		if o.Status == banco.StatusAPagar || o.Status == banco.StatusAFaturar {
 			if d := Prazo(o); d != nil {
 				if d.Before(hoje) {
 					r.Atrasadas++

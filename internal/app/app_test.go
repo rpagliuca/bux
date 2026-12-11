@@ -45,12 +45,12 @@ func TestGerarMesEPagar(t *testing.T) {
 		switch o.ContaNome {
 		case "Luz":
 			luzFev = o
-			if o.Status != "a_pagar" || *o.ValorCentavos != 12345 || o.Vencimento.Format("2006-01-02") != "2026-02-28" {
+			if o.Status != "a_faturar" || *o.ValorCentavos != 12345 || o.Vencimento.Format("2006-01-02") != "2026-02-28" {
 				t.Errorf("luz: %+v", o)
 			}
 		case "Escola":
-			if o.Status != "a_pagar" || o.Pagador != "Fulana" {
-				t.Errorf("escola: a pagar por quem paga: %+v", o)
+			if o.Status != "a_faturar" || o.Pagador != "Fulana" {
+				t.Errorf("escola: a faturar com quem paga: %+v", o)
 			}
 		}
 	}
@@ -91,11 +91,25 @@ func TestGerarMesEPagar(t *testing.T) {
 		t.Errorf("histórico: %v", ops)
 	}
 	for _, e := range h {
-		if e.Operacao == "alterar_ocorrencia" && e.Erro == "" && !strings.Contains(e.Mudancas, `"status":["a_pagar","pago"]`) {
+		if e.Operacao == "alterar_ocorrencia" && e.Erro == "" && !strings.Contains(e.Mudancas, `"status":["a_faturar","pago"]`) {
 			t.Errorf("mudanças: %s", e.Mudancas)
 		}
 	}
 	if len(r.PorStatus) != 1 {
 		t.Errorf("resumo: %+v", r)
+	}
+}
+
+func TestAFaturarViraAPagarComValor(t *testing.T) {
+	a := novo(t)
+	c, _ := a.Banco.SalvarConta(banco.Conta{Nome: "Luz", ContaHledger: "despesas:casa:luz", Ativa: true})
+	id, _ := a.Banco.SalvarOcorrencia(banco.Ocorrencia{ContaID: c, Competencia: "2026-01", Status: banco.StatusAFaturar, ValorCentavos: p(int64(100))})
+	o, err := a.AlterarOcorrencia(eu, id, Alteracao{ValorCentavos: p(int64(150))})
+	if err != nil || o.Status != banco.StatusAPagar {
+		t.Fatalf("status %q, %v", o.Status, err)
+	}
+	o, _ = a.AlterarOcorrencia(eu, id, Alteracao{Status: p(banco.StatusAFaturar), ValorCentavos: p(int64(200))})
+	if o.Status != banco.StatusAFaturar {
+		t.Fatalf("status explícito ignorado: %q", o.Status)
 	}
 }

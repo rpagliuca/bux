@@ -88,14 +88,14 @@ export default function Painel() {
 
       <Grafico titulo="Agenda: o que é seu por mês (pago e ainda a pagar) e o que terceiros pagaram">
         <ResponsiveContainer>
-          <BarChart data={agenda.map((m) => ({ periodo: m.competencia, pago: m.pago / 100, "a pagar": m.a_pagar / 100, "outros previstos": (m.previsto - m.pago - m.a_pagar) / 100, terceiros: m.terceiros / 100 }))}>
+          <BarChart data={agenda.map((m) => ({ periodo: m.competencia, pago: m.pago / 100, "a pagar e a faturar": m.a_pagar / 100, "outros previstos": (m.previsto - m.pago - m.a_pagar) / 100, terceiros: m.terceiros / 100 }))}>
             <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
             <XAxis dataKey="periodo" fontSize={11} />
             <YAxis tickFormatter={compacto} fontSize={11} />
             <Tooltip {...dica} />
             <Legend />
             <Bar dataKey="pago" stackId="s" fill="#16a34a" />
-            <Bar dataKey="a pagar" stackId="s" fill="#f59e0b" />
+            <Bar dataKey="a pagar e a faturar" stackId="s" fill="#f59e0b" />
             <Bar dataKey="outros previstos" stackId="s" fill="#a78bfa" />
             <Bar dataKey="terceiros" fill="#0891b2" />
           </BarChart>

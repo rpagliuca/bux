@@ -1,6 +1,6 @@
 import { Pagar } from "./Pagar"
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { api, centavos, diaLocal, mesAtual, nomeMes, somarMes, STATUS, type Ocorrencia } from "./api"
+import { api, centavos, diaLocal, emAberto, mesAtual, nomeMes, somarMes, STATUS, type Ocorrencia } from "./api"
 import { EditarOcorrencia, LancarConta } from "./Edicao"
 
 const hoje = () => diaLocal()
@@ -25,7 +25,7 @@ export default function Agenda() {
   const [antigas, setAntigas] = useState<Ocorrencia[]>([])
   const [verAntigas, setVerAntigas] = useState(false)
   const carregarAntigas = useCallback(() => {
-    api.ocorrencias({ status: "a_pagar", ate: somarMes(mesAtual(), -1) }).then(setAntigas).catch(() => {})
+    api.ocorrencias({ status: "a_pagar,a_faturar", ate: somarMes(mesAtual(), -1) }).then(setAntigas).catch(() => {})
   }, [])
   useEffect(carregarAntigas, [carregarAntigas, lista])
   // ← e → trocam de mês (fora de campos de texto).
@@ -51,13 +51,15 @@ export default function Agenda() {
   useEffect(carregar, [carregar])
 
   const soma = (f: (o: Ocorrencia) => boolean) => lista.filter(f).reduce((s, o) => s + (o.valor_centavos ?? 0), 0)
-  const aPagar = lista.filter((o) => o.status === "a_pagar")
+  const aPagar = lista.filter((o) => emAberto(o.status))
+  const nFaturar = aPagar.filter((o) => o.status === "a_faturar").length
   const atrasadas = aPagar.filter((o) => (prazo(o) ?? "9") < hoje())
   const em7 = diaLocal(new Date(Date.now() + 7 * 864e5))
   const acimaDoTeto = lista.filter((o) => o.conta_teto != null && o.valor_centavos != null && o.valor_centavos > o.conta_teto && o.status !== "cancelado")
   const proximas = aPagar.filter((o) => { const p = prazo(o); return p != null && p >= hoje() && p <= em7 })
   // Filtro: um status, ou um dos cartões (atrasadas, vencem em 7 dias, acima do teto).
   const filtros: Record<string, { rotulo: string; ids?: Set<number> }> = {
+    aberto: { rotulo: "Em aberto", ids: new Set(aPagar.map((o) => o.id)) },
     atrasadas: { rotulo: "Atrasadas", ids: new Set(atrasadas.map((o) => o.id)) },
     em7: { rotulo: "Vencem em 7 dias", ids: new Set(proximas.map((o) => o.id)) },
     teto: { rotulo: "Acima do teto", ids: new Set(acimaDoTeto.map((o) => o.id)) },
@@ -141,7 +143,7 @@ export default function Agenda() {
       </div>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
-        <Cartao titulo="A pagar" valor={centavos(soma((o) => o.status === "a_pagar"))} detalhe={`${aPagar.length} contas`} ativo={filtroStatus === "a_pagar"} clicar={() => alternar("a_pagar")} />
+        <Cartao titulo="Em aberto" valor={centavos(soma((o) => emAberto(o.status)))} detalhe={`${aPagar.length - nFaturar} a pagar · ${nFaturar} a faturar`} ativo={filtroStatus === "aberto"} clicar={() => alternar("aberto")} />
         <Cartao titulo="Atrasadas" valor={String(atrasadas.length)} detalhe={centavos(atrasadas.reduce((s, o) => s + (o.valor_centavos ?? 0), 0))} alerta={atrasadas.length > 0} ativo={filtroStatus === "atrasadas"} clicar={() => alternar("atrasadas")} />
         <Cartao titulo="Vencem em 7 dias" valor={String(proximas.length)} detalhe={centavos(proximas.reduce((s, o) => s + (o.valor_centavos ?? 0), 0))} ativo={filtroStatus === "em7"} clicar={() => alternar("em7")} />
         <Cartao titulo="Acima do teto" valor={String(acimaDoTeto.length)} detalhe={acimaDoTeto.map((o) => o.conta).join(", ") || "teto na aba Contas"} alerta={acimaDoTeto.length > 0} ativo={filtroStatus === "teto"} clicar={() => alternar("teto")} />
@@ -215,7 +217,7 @@ export default function Agenda() {
             </tr>
           </thead>
           <tbody>
-            {visiveis.map((o, i) => <Linha key={o.id} o={o} atualizado={(n) => setLista((l) => l.map((x) => (x.id === n.id ? n : x)))} mover={ordem === "data" && (mesmoDia(visiveis[i - 1], o) || mesmoDia(o, visiveis[i + 1])) ? (d) => mover(i, d) : undefined} atrasada={o.status === "a_pagar" && (prazo(o) ?? "9") < hoje()} alterar={alterar} editar={() => setEditando(o)} selecionada={sel.has(o.id)} marcar={() => marcar(o.id)} anterior={anterior.get(o.conta_id)} />)}
+            {visiveis.map((o, i) => <Linha key={o.id} o={o} atualizado={(n) => setLista((l) => l.map((x) => (x.id === n.id ? n : x)))} mover={ordem === "data" && (mesmoDia(visiveis[i - 1], o) || mesmoDia(o, visiveis[i + 1])) ? (d) => mover(i, d) : undefined} atrasada={emAberto(o.status) && (prazo(o) ?? "9") < hoje()} alterar={alterar} editar={() => setEditando(o)} selecionada={sel.has(o.id)} marcar={() => marcar(o.id)} anterior={anterior.get(o.conta_id)} />)}
             {visiveis.length === 0 && (
               <tr><td colSpan={9} className="px-3 py-6 text-center text-zinc-500">{lista.length && (filtroStatus || busca) ? "Nada com esse filtro neste mês." : `Sem ocorrências em ${nomeMes(mes)}.`}</td></tr>
             )}
@@ -302,7 +304,7 @@ function Linha({ o, atrasada, alterar, editar, selecionada, marcar, anterior, mo
             {o.pago_em ? diaMes(o.pago_em) : "sem data"} · {resumoLancamento(o)}
           </button>
         ) : (
-          o.pagador && o.status === "a_pagar"
+          o.pagador && emAberto(o.status)
             ? <button className="btn" title={`Marca como pago por ${o.pagador} (não entra na sua contabilidade)`} onClick={() => alterar(o, { status: "pago_por_terceiro" })}>{o.pagador} pagou</button>
             : <button className="btn" onClick={() => setPagando(true)}>Pagar</button>
         )}

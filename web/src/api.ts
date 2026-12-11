@@ -121,7 +121,11 @@ export function lerValor(s: string): number | null {
   return Number.isFinite(v) ? Math.round(v * 100) : null
 }
 
+// Em aberto: a faturar (conta não chegou, valor estimado) ou a pagar (valor conhecido).
+export const emAberto = (s: string) => s === "a_pagar" || s === "a_faturar"
+
 export const STATUS: Record<string, { rotulo: string; cor: string }> = {
+  a_faturar: { rotulo: "A faturar", cor: "bg-sky-100 text-sky-900 dark:bg-sky-900/40 dark:text-sky-200" },
   a_pagar: { rotulo: "A pagar", cor: "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200" },
   pago: { rotulo: "Pago", cor: "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-200" },
   sem_consumo: { rotulo: "Sem consumo", cor: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400" },
