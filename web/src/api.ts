@@ -19,6 +19,7 @@ export type Ocorrencia = {
   conta_modelo: string
   conta_ativa: boolean
   lancamentos: string
+  anexos?: string[]
 }
 
 export type Conta = {
@@ -84,6 +85,17 @@ export const api = {
     if (!r.ok) throw Object.assign(new Error(corpo.erro ?? r.statusText), { saida: corpo.saida as string | undefined })
     return corpo as { saida: string; simular: boolean }
   },
+  anexar: async (id: number, arquivo: File) => {
+    const fd = new FormData()
+    fd.append("arquivo", arquivo)
+    const r = await fetch(`/api/ocorrencias/${id}/anexos`, { method: "POST", body: fd })
+    const corpo = await r.json()
+    if (!r.ok) throw new Error(corpo.erro ?? r.statusText)
+    return corpo as string[]
+  },
+  removerAnexo: (id: number, nome: string) =>
+    req<string[]>(`/api/ocorrencias/${id}/anexos/${encodeURIComponent(nome)}`, { method: "DELETE" }),
+  urlAnexo: (id: number, nome: string) => `/api/ocorrencias/${id}/anexos/${encodeURIComponent(nome)}`,
   contasHledger: () => req<string[]>("/api/contas-hledger"),
   historico: (p: Record<string, string>) => req<Evento[]>(`/api/historico?${qs(p)}`),
 }

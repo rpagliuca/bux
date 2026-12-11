@@ -287,7 +287,46 @@ function Linha({ o, atrasada, alterar, editar, selecionada, marcar, anterior, mo
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.target as HTMLTextAreaElement).blur() } }}
           onBlur={(e) => e.target.value !== o.observacao && alterar(o, { observacao: e.target.value })}
           className="w-full resize-none bg-transparent [field-sizing:content]" placeholder="—" />
+        <Anexos o={o} atualizado={atualizado} />
       </td>
     </tr>
+  )
+}
+
+// Arquivos anexados (boleto, fatura, comprovante): abre em outra aba; 📎 anexa mais um.
+function Anexos({ o, atualizado }: { o: Ocorrencia; atualizado: (o: Ocorrencia) => void }) {
+  const [enviando, setEnviando] = useState(false)
+  const enviar = async (f?: File) => {
+    if (!f) return
+    setEnviando(true)
+    try {
+      atualizado({ ...o, anexos: await api.anexar(o.id, f) })
+    } catch (e) {
+      alert(`Não anexou: ${(e as Error).message}`)
+    } finally {
+      setEnviando(false)
+    }
+  }
+  const remover = async (nome: string) => {
+    if (!confirm(`Remover o anexo ${nome}? (continua no histórico dos dados)`)) return
+    try {
+      atualizado({ ...o, anexos: await api.removerAnexo(o.id, nome) })
+    } catch (e) {
+      alert(`Não removeu: ${(e as Error).message}`)
+    }
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-x-2">
+      {(o.anexos ?? []).map((n) => (
+        <span key={n} className="whitespace-nowrap">
+          <a href={api.urlAnexo(o.id, n)} target="_blank" rel="noreferrer" className="underline decoration-zinc-300 underline-offset-2 hover:text-zinc-900 dark:hover:text-zinc-100" title="Abrir o anexo">📄 {n}</a>
+          <button className="ml-0.5 text-zinc-400 hover:text-rose-600" title="Remover o anexo" onClick={() => remover(n)}>×</button>
+        </span>
+      ))}
+      <label className="cursor-pointer text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100" title="Anexar arquivo (boleto, fatura, comprovante)">
+        {enviando ? "enviando…" : "📎"}
+        <input type="file" className="hidden" disabled={enviando} onChange={(e) => { enviar(e.target.files?.[0]); e.target.value = "" }} />
+      </label>
+    </div>
   )
 }

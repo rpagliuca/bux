@@ -28,6 +28,10 @@ func Novo(a *app.App, frontend http.Handler) http.Handler {
 	mux.HandleFunc("PATCH /api/ocorrencias/{id}", s.alterar)
 	mux.HandleFunc("POST /api/ocorrencias", s.criarOcorrencia)
 	mux.HandleFunc("DELETE /api/ocorrencias/{id}", s.apagarOcorrencia)
+	mux.HandleFunc("GET /api/ocorrencias/{id}/anexos", s.anexos)
+	mux.HandleFunc("POST /api/ocorrencias/{id}/anexos", s.anexar)
+	mux.HandleFunc("GET /api/ocorrencias/{id}/anexos/{nome}", s.baixarAnexo)
+	mux.HandleFunc("DELETE /api/ocorrencias/{id}/anexos/{nome}", s.removerAnexo)
 	mux.HandleFunc("POST /api/contas", s.criarConta)
 	mux.HandleFunc("POST /api/historico/ponto", s.voltarAoPonto)
 	mux.HandleFunc("POST /api/historico/{id}/restaurar", s.restaurarVersao)
@@ -71,26 +75,27 @@ func falhar(w http.ResponseWriter, err error) {
 
 // OcorrenciaJSON é a ocorrência como a API devolve.
 type OcorrenciaJSON struct {
-	ID            int64   `json:"id"`
-	ContaID       int64   `json:"conta_id"`
-	Conta         string  `json:"conta"`
-	ContaHledger  string  `json:"conta_hledger"`
-	Competencia   string  `json:"competencia"`
-	Vencimento    *string `json:"vencimento"`
-	DataAlvo      *string `json:"data_alvo"`
-	ValorCentavos *int64  `json:"valor_centavos"`
-	Status        string  `json:"status"`
-	Pagador       string  `json:"pagador"`
-	Contrapartida string  `json:"contrapartida"`
-	Situacao      string  `json:"situacao_original"`
-	PagoEm        *string `json:"pago_em"`
-	Origem        string  `json:"origem"`
-	Observacao    string  `json:"observacao"`
-	ContaTeto     *int64  `json:"conta_teto"`
-	ContaOrdem    int     `json:"conta_ordem"`
-	ContaModelo   string  `json:"conta_modelo"`
-	ContaAtiva    bool    `json:"conta_ativa"`
-	Lancamentos   string  `json:"lancamentos"`
+	ID            int64    `json:"id"`
+	ContaID       int64    `json:"conta_id"`
+	Conta         string   `json:"conta"`
+	ContaHledger  string   `json:"conta_hledger"`
+	Competencia   string   `json:"competencia"`
+	Vencimento    *string  `json:"vencimento"`
+	DataAlvo      *string  `json:"data_alvo"`
+	ValorCentavos *int64   `json:"valor_centavos"`
+	Status        string   `json:"status"`
+	Pagador       string   `json:"pagador"`
+	Contrapartida string   `json:"contrapartida"`
+	Situacao      string   `json:"situacao_original"`
+	PagoEm        *string  `json:"pago_em"`
+	Origem        string   `json:"origem"`
+	Observacao    string   `json:"observacao"`
+	ContaTeto     *int64   `json:"conta_teto"`
+	ContaOrdem    int      `json:"conta_ordem"`
+	ContaModelo   string   `json:"conta_modelo"`
+	ContaAtiva    bool     `json:"conta_ativa"`
+	Lancamentos   string   `json:"lancamentos"`
+	Anexos        []string `json:"anexos,omitempty"`
 }
 
 func data(t *time.Time) *string {
@@ -120,9 +125,12 @@ func (s *servidor) ocorrencias(w http.ResponseWriter, r *http.Request) {
 		falhar(w, err)
 		return
 	}
+	anexos := s.a.TodosOsAnexos()
 	out := make([]OcorrenciaJSON, 0, len(l))
 	for _, o := range l {
-		out = append(out, ParaJSON(o))
+		j := ParaJSON(o)
+		j.Anexos = anexos[o.ID]
+		out = append(out, j)
 	}
 	responder(w, http.StatusOK, out)
 }
@@ -537,4 +545,80 @@ func (s *servidor) apagarConta(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	responder(w, http.StatusOK, map[string]bool{"apagada": true})
+}
+
+func (s *servidor) anexos(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		falhar(w, err)
+		return
+	}
+	l, err := s.a.Anexos(id)
+	if err != nil {
+		falhar(w, err)
+		return
+	}
+	if l == nil {
+		l = []string{}
+	}
+	responder(w, http.StatusOK, l)
+}
+
+// anexar recebe multipart com o campo "arquivo" (boleto, fatura, comprovante).
+func (s *servidor) anexar(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		falhar(w, err)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 21<<20)
+	if err := r.ParseMultipartForm(21 << 20); err != nil {
+		falhar(w, err)
+		return
+	}
+	arq, cab, err := r.FormFile("arquivo")
+	if err != nil {
+		falhar(w, errors.New("envie o arquivo"))
+		return
+	}
+	defer arq.Close()
+	if err := s.a.Anexar(ctx(r), id, filepath.Base(cab.Filename), arq); err != nil {
+		falhar(w, err)
+		return
+	}
+	l, _ := s.a.Anexos(id)
+	responder(w, http.StatusCreated, l)
+}
+
+func (s *servidor) baixarAnexo(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		falhar(w, err)
+		return
+	}
+	p, err := s.a.CaminhoAnexo(id, r.PathValue("nome"))
+	if err != nil {
+		responder(w, http.StatusNotFound, map[string]string{"erro": err.Error()})
+		return
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "sandbox")
+	http.ServeFile(w, r, p)
+}
+
+func (s *servidor) removerAnexo(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		falhar(w, err)
+		return
+	}
+	if err := s.a.RemoverAnexo(ctx(r), id, r.PathValue("nome")); err != nil {
+		falhar(w, err)
+		return
+	}
+	l, _ := s.a.Anexos(id)
+	if l == nil {
+		l = []string{}
+	}
+	responder(w, http.StatusOK, l)
 }
