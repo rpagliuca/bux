@@ -83,6 +83,7 @@ export function EditarOcorrencia({ o, fechar, salvo }: { o: Ocorrencia; fechar: 
         <label className="block"><span className="rotulo">Contrapartida (de onde sai o dinheiro, no hledger)</span>
           <input className="campo font-mono" list="contas-hledger" value={f.contrapartida} onChange={muda("contrapartida")} placeholder="ativos:a conciliar" /></label>
         <label className="block"><span className="rotulo">Observação</span><textarea className="campo" rows={2} value={f.observacao} onChange={muda("observacao")} /></label>
+        <Anexos o={o} atualizado={(n) => salvo(n)} />
         {erro && <p className="text-sm text-rose-600">{erro}</p>}
         <div className="flex gap-2">
           <button className="btn !bg-zinc-900 !text-white dark:!bg-zinc-100 dark:!text-zinc-900" onClick={salvar}>Salvar</button>
@@ -181,5 +182,41 @@ export function LancarConta({ mes, contaId, existentes, fechar, criado }: { mes:
         <ContasHledger />
       </div>
     </Gaveta>
+  )
+}
+
+// Arquivos anexados (boleto, fatura, comprovante): abrem em outra aba.
+function Anexos({ o, atualizado }: { o: Ocorrencia; atualizado: (o: Ocorrencia) => void }) {
+  const [anexos, setAnexos] = useState(o.anexos ?? [])
+  const [enviando, setEnviando] = useState(false)
+  const [erro, setErro] = useState("")
+  const trocar = (l: string[]) => { setAnexos(l); atualizado({ ...o, anexos: l }) }
+  const enviar = async (f?: File) => {
+    if (!f) return
+    setEnviando(true); setErro("")
+    try { trocar(await api.anexar(o.id, f)) } catch (e) { setErro(`Não anexou: ${(e as Error).message}`) } finally { setEnviando(false) }
+  }
+  const remover = async (nome: string) => {
+    if (!confirm(`Remover o anexo ${nome}? (continua no histórico dos dados)`)) return
+    try { trocar(await api.removerAnexo(o.id, nome)) } catch (e) { setErro(`Não removeu: ${(e as Error).message}`) }
+  }
+  return (
+    <div>
+      <span className="rotulo">Anexos (boleto, fatura, comprovante)</span>
+      {anexos.length === 0 && <p className="text-xs text-zinc-500">Nenhum.</p>}
+      <ul className="text-sm">
+        {anexos.map((n) => (
+          <li key={n} className="flex items-center gap-2">
+            <a href={api.urlAnexo(o.id, n)} target="_blank" rel="noreferrer" className="underline underline-offset-2">{n}</a>
+            <button className="text-xs text-rose-600" onClick={() => remover(n)}>remover</button>
+          </li>
+        ))}
+      </ul>
+      <label className="btn mt-1 inline-block cursor-pointer text-sm">
+        {enviando ? "Enviando…" : "Adicionar anexo"}
+        <input type="file" className="hidden" disabled={enviando} onChange={(e) => { enviar(e.target.files?.[0]); e.target.value = "" }} />
+      </label>
+      {erro && <p className="text-sm text-rose-600">{erro}</p>}
+    </div>
   )
 }
