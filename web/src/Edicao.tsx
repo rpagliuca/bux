@@ -69,6 +69,9 @@ export function EditarOcorrencia({ o, fechar, salvo }: { o: Ocorrencia; fechar: 
       <div className="space-y-3" onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT" && salvar()}>
         <p className="font-mono text-xs text-zinc-500">{o.conta_hledger}{o.situacao_original && ` · planilha: ${o.situacao_original}`} · origem {o.origem || "?"}</p>
         <div className="grid grid-cols-2 gap-3">
+          {CAMPOS.map(([k, r]) => (
+            <label key={k}><span className="rotulo">{r}</span><input type="date" className="campo" value={f[k as keyof typeof f]} onChange={muda(k as keyof typeof f)} /></label>
+          ))}
           <label><span className="rotulo">Status</span>
             <select className="campo" value={f.status} onChange={muda("status")}>
               {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.rotulo}</option>)}
@@ -76,10 +79,6 @@ export function EditarOcorrencia({ o, fechar, salvo }: { o: Ocorrencia; fechar: 
           </label>
           <label><span className="rotulo">Valor (R$)</span><input className="campo num" value={f.valor} onChange={muda("valor")} placeholder="0,00" /></label>
           <label title="Quem paga quando não é você; numa conta nova, vale também para os próximos meses"><span className="rotulo">Quem paga (vazio = você)</span><input className="campo" value={f.pagador} onChange={muda("pagador")} placeholder="você" /></label>
-          {CAMPOS.map(([k, r]) => (
-            <label key={k}><span className="rotulo">{r}</span><input type="date" className="campo" value={f[k as keyof typeof f]} onChange={muda(k as keyof typeof f)} /></label>
-          ))}
-          <label><span className="rotulo">Quem paga (vazio = você)</span><input className="campo" value={f.pagador} onChange={muda("pagador")} /></label>
         </div>
         <label className="block"><span className="rotulo">Contrapartida (de onde sai o dinheiro, no hledger)</span>
           <input className="campo font-mono" list="contas-hledger" value={f.contrapartida} onChange={muda("contrapartida")} placeholder="ativos:a conciliar" /></label>

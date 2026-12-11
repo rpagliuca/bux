@@ -230,7 +230,7 @@ export default function Agenda() {
           </tbody>
         </table>
       </div>
-      <p className="text-xs text-zinc-500">Clique no nome da conta para editar valor, datas, contrapartida e observação, ou apagar. {visiveis.length} de {lista.length} linhas.</p>
+      <p className="text-xs text-zinc-500">Clique na linha para editar datas, valor, status, quem paga, contrapartida e observação, ou apagar. {visiveis.length} de {lista.length} linhas.</p>
       {editando && <EditarOcorrencia o={editando} fechar={() => setEditando(null)}
         salvo={(n) => setLista((l) => (n ? l.map((x) => (x.id === editando.id ? n : x)) : l.filter((x) => x.id !== editando.id)))} />}
       {lancando && <LancarConta mes={mes} existentes={new Set(lista.map((o) => o.conta_id))} fechar={() => setLancando(false)}
@@ -264,12 +264,13 @@ function Linha({ o, atrasada, alvoPassou, alterar, editar, selecionada, marcar, 
   const st = STATUS[o.status] ?? { rotulo: o.status, cor: "" }
 
   return (
-    <tr className={`border-t border-zinc-200 dark:border-zinc-800 ${atrasada ? "bg-rose-50 dark:bg-rose-950/40" : ""}`}>
+    <tr title="Clique para editar" onClick={(e) => { if (!(e.target as HTMLElement).closest("button, a, input, label, select, textarea")) editar() }}
+      className={`cursor-pointer border-t border-zinc-200 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900/60 ${atrasada ? "bg-rose-50 dark:bg-rose-950/40" : ""}`}>
       <td className="px-2 py-1.5"><input type="checkbox" checked={selecionada} onChange={marcar} /></td>
       <td className={`num px-3 py-1.5 ${alvoPassou && !atrasada ? "font-semibold text-amber-700 dark:text-amber-400" : ""}`} title={alvoPassou && !atrasada ? "A data alvo passou, mas ainda não venceu" : ""}>{diaMes(o.data_alvo)}</td>
       <td className="num px-3 py-1.5 text-zinc-500">{diaMes(o.vencimento)}</td>
       <td className="px-3 py-1.5">
-        <button className="text-left underline decoration-zinc-300 underline-offset-2 hover:decoration-zinc-600" onClick={editar}>{o.conta}</button>
+        <span>{o.conta}</span>
         {mover && (
           <span className="ml-1 whitespace-nowrap text-xs text-zinc-400">
             <button className="hover:text-zinc-900 dark:hover:text-zinc-100" title="Subir (entre as contas do mesmo dia; vale para os próximos meses)" onClick={() => mover(-1)}>↑</button>
@@ -294,17 +295,10 @@ function Linha({ o, atrasada, alvoPassou, alterar, editar, selecionada, marcar, 
         })()}
       </td>
       <td className="px-3 py-1.5">
-        <select value={o.status} onChange={(e) => alterar(o, { status: e.target.value })}
-          className={`rounded px-1.5 py-0.5 text-xs ${st.cor}`} title={o.situacao_original ? `Planilha: ${o.situacao_original}` : ""}>
-          {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.rotulo}</option>)}
-        </select>
+        <span className={`whitespace-nowrap rounded px-1.5 py-0.5 text-xs ${st.cor}`} title={o.situacao_original ? `Planilha: ${o.situacao_original}` : ""}>{st.rotulo}</span>
       </td>
       <td className="px-3 py-1.5">
-        <input key={o.pagador} defaultValue={o.pagador} placeholder="você"
-          title="Quem paga quando não é você (para lembrar e conferir). Enter ou sair do campo grava."
-          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-          onBlur={(e) => e.target.value.trim() !== o.pagador && alterar(o, { pagador: e.target.value.trim() })}
-          className="w-24 rounded border border-transparent bg-transparent px-1 py-0.5 text-xs hover:border-zinc-300 focus:border-zinc-300 dark:hover:border-zinc-700" />
+        <span className={`text-xs ${o.pagador ? "" : "text-zinc-400"}`}>{o.pagador || "você"}</span>
       </td>
       <td className="px-3 py-1.5">
         {o.status === "pago" ? (
@@ -319,11 +313,7 @@ function Linha({ o, atrasada, alvoPassou, alterar, editar, selecionada, marcar, 
         {pagando && <Pagar o={o} fechar={() => setPagando(false)} pago={(n) => atualizado(n)} />}
       </td>
       <td className="min-w-48 max-w-80 px-3 py-1.5 text-xs text-zinc-500">
-        {/* Cresce com o texto (quebra linha); Enter grava, Shift+Enter quebra linha. */}
-        <textarea key={o.observacao} defaultValue={o.observacao} rows={1}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); (e.target as HTMLTextAreaElement).blur() } }}
-          onBlur={(e) => e.target.value !== o.observacao && alterar(o, { observacao: e.target.value })}
-          className="w-full resize-none bg-transparent [field-sizing:content]" placeholder="—" />
+        <div className="whitespace-pre-wrap break-words">{o.observacao || "—"}</div>
         <Anexos o={o} atualizado={atualizado} />
       </td>
     </tr>
