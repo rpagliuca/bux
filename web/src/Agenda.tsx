@@ -50,10 +50,26 @@ export default function Agenda() {
   }, [mes])
   useEffect(carregar, [carregar])
 
+  const soma = (f: (o: Ocorrencia) => boolean) => lista.filter(f).reduce((s, o) => s + (o.valor_centavos ?? 0), 0)
+  const aPagar = lista.filter((o) => o.status === "a_pagar")
+  const atrasadas = aPagar.filter((o) => (prazo(o) ?? "9") < hoje())
+  const em7 = diaLocal(new Date(Date.now() + 7 * 864e5))
+  const acimaDoTeto = lista.filter((o) => o.conta_teto != null && o.valor_centavos != null && o.valor_centavos > o.conta_teto && o.status !== "cancelado")
+  const proximas = aPagar.filter((o) => { const p = prazo(o); return p != null && p >= hoje() && p <= em7 })
+  // Filtro: um status, ou um dos cartões (atrasadas, vencem em 7 dias, acima do teto).
+  const filtros: Record<string, { rotulo: string; ids?: Set<number> }> = {
+    atrasadas: { rotulo: "Atrasadas", ids: new Set(atrasadas.map((o) => o.id)) },
+    em7: { rotulo: "Vencem em 7 dias", ids: new Set(proximas.map((o) => o.id)) },
+    teto: { rotulo: "Acima do teto", ids: new Set(acimaDoTeto.map((o) => o.id)) },
+  }
+  const passa = (o: Ocorrencia) => !filtroStatus || (filtros[filtroStatus]?.ids?.has(o.id) ?? o.status === filtroStatus)
+  const alternar = (f: string) => setFiltroStatus((x) => (x === f ? "" : f))
+  const contagem = (k: string) => lista.filter((o) => o.status === k).length
+
   const visiveis = useMemo(() => {
     const b = busca.trim().toLowerCase()
     const l = lista.filter((o) => (mostrarInativas || !!filtroStatus || !["cancelado", "fora_do_controle"].includes(o.status))
-      && (!filtroStatus || o.status === filtroStatus)
+      && passa(o)
       && (!b || `${o.conta} ${o.conta_hledger} ${o.observacao} ${o.pagador}`.toLowerCase().includes(b)))
     // Ordem escolhida (nunca pelo status): mudar o status não move a linha.
     const porData = (a: Ocorrencia, b: Ocorrencia) => (prazo(a) ?? "9").localeCompare(prazo(b) ?? "9") || (a.vencimento ?? "9").localeCompare(b.vencimento ?? "9") || a.conta_ordem - b.conta_ordem || a.conta.localeCompare(b.conta) || a.id - b.id
@@ -67,12 +83,6 @@ export default function Agenda() {
     return [...l].sort(cmp[ordem])
   }, [lista, mostrarInativas, busca, filtroStatus, ordem, anterior])
 
-  const soma = (f: (o: Ocorrencia) => boolean) => lista.filter(f).reduce((s, o) => s + (o.valor_centavos ?? 0), 0)
-  const aPagar = lista.filter((o) => o.status === "a_pagar")
-  const atrasadas = aPagar.filter((o) => (prazo(o) ?? "9") < hoje())
-  const em7 = diaLocal(new Date(Date.now() + 7 * 864e5))
-  const acimaDoTeto = lista.filter((o) => o.conta_teto != null && o.valor_centavos != null && o.valor_centavos > o.conta_teto && o.status !== "cancelado")
-  const proximas = aPagar.filter((o) => { const p = prazo(o); return p != null && p >= hoje() && p <= em7 })
 
   async function alterar(o: Ocorrencia, alt: Record<string, unknown>) {
     setErro("")
@@ -125,22 +135,38 @@ export default function Agenda() {
         <span className="text-xs text-zinc-500" title="De hora em hora o bux cria, para cada conta ativa, a ocorrência do mês atual e do próximo, com o último valor como estimativa.">agenda do mês atual e do próximo criada sozinha · ← → trocam de mês</span>
         <button className="btn" onClick={() => setLancando(true)}>+ Lançar conta</button>
         <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="buscar…" className="campo !w-40" />
-        <select value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)} className="campo !w-40">
-          <option value="">todos os status</option>
-          {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.rotulo} ({lista.filter((o) => o.status === k).length})</option>)}
-        </select>
         <label className="ml-auto flex items-center gap-2 text-sm">
           <input type="checkbox" checked={mostrarInativas} onChange={(e) => setMostrarInativas(e.target.checked)} /> mostrar canceladas e fora do controle
         </label>
       </div>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
-        <Cartao titulo="A pagar" valor={centavos(soma((o) => o.status === "a_pagar"))} detalhe={`${aPagar.length} contas`} />
-        <Cartao titulo="Atrasadas" valor={String(atrasadas.length)} detalhe={centavos(atrasadas.reduce((s, o) => s + (o.valor_centavos ?? 0), 0))} alerta={atrasadas.length > 0} />
-        <Cartao titulo="Vencem em 7 dias" valor={String(proximas.length)} detalhe={centavos(proximas.reduce((s, o) => s + (o.valor_centavos ?? 0), 0))} />
-        <Cartao titulo="Acima do teto" valor={String(acimaDoTeto.length)} detalhe={acimaDoTeto.map((o) => o.conta).join(", ") || "teto na aba Contas"} alerta={acimaDoTeto.length > 0} />
-        <Cartao titulo="Pago" valor={centavos(soma((o) => o.status === "pago"))} detalhe={`${lista.filter((o) => o.status === "pago").length} contas`} />
-        <Cartao titulo="Pago por terceiros" valor={centavos(soma((o) => o.status === "pago_por_terceiro"))} detalhe={`${lista.filter((o) => o.status === "pago_por_terceiro").length} contas`} />
+        <Cartao titulo="A pagar" valor={centavos(soma((o) => o.status === "a_pagar"))} detalhe={`${aPagar.length} contas`} ativo={filtroStatus === "a_pagar"} clicar={() => alternar("a_pagar")} />
+        <Cartao titulo="Atrasadas" valor={String(atrasadas.length)} detalhe={centavos(atrasadas.reduce((s, o) => s + (o.valor_centavos ?? 0), 0))} alerta={atrasadas.length > 0} ativo={filtroStatus === "atrasadas"} clicar={() => alternar("atrasadas")} />
+        <Cartao titulo="Vencem em 7 dias" valor={String(proximas.length)} detalhe={centavos(proximas.reduce((s, o) => s + (o.valor_centavos ?? 0), 0))} ativo={filtroStatus === "em7"} clicar={() => alternar("em7")} />
+        <Cartao titulo="Acima do teto" valor={String(acimaDoTeto.length)} detalhe={acimaDoTeto.map((o) => o.conta).join(", ") || "teto na aba Contas"} alerta={acimaDoTeto.length > 0} ativo={filtroStatus === "teto"} clicar={() => alternar("teto")} />
+        <Cartao titulo="Pago" valor={centavos(soma((o) => o.status === "pago"))} detalhe={`${contagem("pago")} contas`} ativo={filtroStatus === "pago"} clicar={() => alternar("pago")} />
+        <Cartao titulo="Pago por terceiros" valor={centavos(soma((o) => o.status === "pago_por_terceiro"))} detalhe={`${contagem("pago_por_terceiro")} contas`} ativo={filtroStatus === "pago_por_terceiro"} clicar={() => alternar("pago_por_terceiro")} />
+      </div>
+
+      {/* Filtro por status: um clique filtra, outro clique volta a todas. Só aparecem os status do mês. */}
+      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        <button onClick={() => setFiltroStatus("")}
+          className={`rounded-full border px-2.5 py-0.5 ${!filtroStatus ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900" : "border-zinc-300 hover:border-zinc-500 dark:border-zinc-700"}`}>
+          Todas ({lista.filter((o) => mostrarInativas || !["cancelado", "fora_do_controle"].includes(o.status)).length})
+        </button>
+        {Object.entries(STATUS).filter(([k]) => contagem(k) > 0 || filtroStatus === k).map(([k, v]) => (
+          <button key={k} onClick={() => alternar(k)} title={filtroStatus === k ? "Clique de novo para ver todas" : `Só ${v.rotulo.toLowerCase()}`}
+            className={`rounded-full px-2.5 py-0.5 ${v.cor} ${filtroStatus === k ? "ring-2 ring-zinc-900 ring-offset-1 dark:ring-zinc-100 dark:ring-offset-zinc-950" : "opacity-80 hover:opacity-100"}`}>
+            {v.rotulo} ({contagem(k)})
+          </button>
+        ))}
+        {filtros[filtroStatus] && (
+          <span className="ml-1 rounded-full bg-zinc-200 px-2.5 py-0.5 dark:bg-zinc-800">
+            {filtros[filtroStatus].rotulo} ({filtros[filtroStatus].ids!.size})
+            <button className="ml-1 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100" title="Tirar o filtro" onClick={() => setFiltroStatus("")}>×</button>
+          </span>
+        )}
       </div>
 
       {antigas.length > 0 && (
@@ -191,7 +217,7 @@ export default function Agenda() {
           <tbody>
             {visiveis.map((o, i) => <Linha key={o.id} o={o} atualizado={(n) => setLista((l) => l.map((x) => (x.id === n.id ? n : x)))} mover={ordem === "data" && (mesmoDia(visiveis[i - 1], o) || mesmoDia(o, visiveis[i + 1])) ? (d) => mover(i, d) : undefined} atrasada={o.status === "a_pagar" && (prazo(o) ?? "9") < hoje()} alterar={alterar} editar={() => setEditando(o)} selecionada={sel.has(o.id)} marcar={() => marcar(o.id)} anterior={anterior.get(o.conta_id)} />)}
             {visiveis.length === 0 && (
-              <tr><td colSpan={9} className="px-3 py-6 text-center text-zinc-500">Sem ocorrências em {nomeMes(mes)}.</td></tr>
+              <tr><td colSpan={9} className="px-3 py-6 text-center text-zinc-500">{lista.length && (filtroStatus || busca) ? "Nada com esse filtro neste mês." : `Sem ocorrências em ${nomeMes(mes)}.`}</td></tr>
             )}
           </tbody>
         </table>
@@ -205,13 +231,14 @@ export default function Agenda() {
   )
 }
 
-function Cartao({ titulo, valor, detalhe, alerta }: { titulo: string; valor: string; detalhe: string; alerta?: boolean }) {
+function Cartao({ titulo, valor, detalhe, alerta, ativo, clicar }: { titulo: string; valor: string; detalhe: string; alerta?: boolean; ativo?: boolean; clicar?: () => void }) {
   return (
-    <div className={`rounded-lg border p-3 ${alerta ? "border-rose-300 bg-rose-50 dark:border-rose-800 dark:bg-rose-950" : "border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900"}`}>
+    <button type="button" onClick={clicar} title={ativo ? "Clique de novo para ver todas" : "Clique para filtrar a lista"}
+      className={`rounded-lg border p-3 text-left transition hover:shadow-sm ${ativo ? "ring-2 ring-zinc-900 dark:ring-zinc-100" : ""} ${alerta ? "border-rose-300 bg-rose-50 dark:border-rose-800 dark:bg-rose-950" : "border-zinc-200 bg-white hover:border-zinc-400 dark:border-zinc-800 dark:bg-zinc-900"}`}>
       <div className="text-xs uppercase text-zinc-500">{titulo}</div>
       <div className="num text-xl font-semibold">{valor}</div>
       <div className="num text-xs text-zinc-500">{detalhe}</div>
-    </div>
+    </button>
   )
 }
 
