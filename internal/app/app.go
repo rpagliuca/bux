@@ -503,7 +503,7 @@ func (a *App) ResumoDoMes(competencia string, hoje time.Time) (Resumo, error) {
 			t.Centavo += *o.ValorCentavos
 		}
 		if o.Status == banco.StatusAPagar || o.Status == banco.StatusAFaturar {
-			if d := Prazo(o); d != nil {
+			if d := Vence(o); d != nil {
 				if d.Before(hoje) {
 					r.Atrasadas++
 				} else if d.Before(hoje.AddDate(0, 0, 7)) {
@@ -520,6 +520,14 @@ func (a *App) ResumoDoMes(competencia string, hoje time.Time) (Resumo, error) {
 }
 
 // Prazo é a data alvo, ou o vencimento.
+// Vence é o vencimento (ou a data alvo, se não houver): atrasada é só depois dele.
+func Vence(o banco.Ocorrencia) *time.Time {
+	if o.Vencimento != nil {
+		return o.Vencimento
+	}
+	return o.DataAlvo
+}
+
 func Prazo(o banco.Ocorrencia) *time.Time {
 	if o.DataAlvo != nil {
 		return o.DataAlvo

@@ -5,6 +5,8 @@ import { EditarOcorrencia, LancarConta } from "./Edicao"
 
 const hoje = () => diaLocal()
 const prazo = (o: Ocorrencia) => o.data_alvo ?? o.vencimento
+// Atrasada é só depois do vencimento; a data alvo é quando você quer pagar.
+const vence = (o: Ocorrencia) => o.vencimento ?? o.data_alvo
 const diaMes = (d: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : "–")
 
 export default function Agenda() {
@@ -53,10 +55,10 @@ export default function Agenda() {
   const soma = (f: (o: Ocorrencia) => boolean) => lista.filter(f).reduce((s, o) => s + (o.valor_centavos ?? 0), 0)
   const aPagar = lista.filter((o) => emAberto(o.status))
   const nFaturar = aPagar.filter((o) => o.status === "a_faturar").length
-  const atrasadas = aPagar.filter((o) => (prazo(o) ?? "9") < hoje())
+  const atrasadas = aPagar.filter((o) => (vence(o) ?? "9") < hoje())
   const em7 = diaLocal(new Date(Date.now() + 7 * 864e5))
   const acimaDoTeto = lista.filter((o) => o.conta_teto != null && o.valor_centavos != null && o.valor_centavos > o.conta_teto && o.status !== "cancelado")
-  const proximas = aPagar.filter((o) => { const p = prazo(o); return p != null && p >= hoje() && p <= em7 })
+  const proximas = aPagar.filter((o) => { const p = vence(o); return p != null && p >= hoje() && p <= em7 })
   // Filtro: um status, ou um dos cartões (atrasadas, vencem em 7 dias, acima do teto).
   const filtros: Record<string, { rotulo: string; ids?: Set<number> }> = {
     aberto: { rotulo: "Em aberto", ids: new Set(aPagar.map((o) => o.id)) },
@@ -217,7 +219,7 @@ export default function Agenda() {
             </tr>
           </thead>
           <tbody>
-            {visiveis.map((o, i) => <Linha key={o.id} o={o} atualizado={(n) => setLista((l) => l.map((x) => (x.id === n.id ? n : x)))} mover={ordem === "data" && (mesmoDia(visiveis[i - 1], o) || mesmoDia(o, visiveis[i + 1])) ? (d) => mover(i, d) : undefined} atrasada={emAberto(o.status) && (prazo(o) ?? "9") < hoje()} alterar={alterar} editar={() => setEditando(o)} selecionada={sel.has(o.id)} marcar={() => marcar(o.id)} anterior={anterior.get(o.conta_id)} />)}
+            {visiveis.map((o, i) => <Linha key={o.id} o={o} atualizado={(n) => setLista((l) => l.map((x) => (x.id === n.id ? n : x)))} mover={ordem === "data" && (mesmoDia(visiveis[i - 1], o) || mesmoDia(o, visiveis[i + 1])) ? (d) => mover(i, d) : undefined} atrasada={emAberto(o.status) && (vence(o) ?? "9") < hoje()} alvoPassou={emAberto(o.status) && (o.data_alvo ?? "9") < hoje()} alterar={alterar} editar={() => setEditando(o)} selecionada={sel.has(o.id)} marcar={() => marcar(o.id)} anterior={anterior.get(o.conta_id)} />)}
             {visiveis.length === 0 && (
               <tr><td colSpan={9} className="px-3 py-6 text-center text-zinc-500">{lista.length && (filtroStatus || busca) ? "Nada com esse filtro neste mês." : `Sem ocorrências em ${nomeMes(mes)}.`}</td></tr>
             )}
@@ -253,14 +255,14 @@ function resumoLancamento(o: Ocorrencia) {
   return o.contrapartida
 }
 
-function Linha({ o, atrasada, alterar, editar, selecionada, marcar, anterior, mover, atualizado }: { o: Ocorrencia; atualizado: (o: Ocorrencia) => void; mover?: (d: -1 | 1) => void; atrasada: boolean; alterar: (o: Ocorrencia, alt: Record<string, unknown>) => void; editar: () => void; selecionada: boolean; marcar: () => void; anterior?: number }) {
+function Linha({ o, atrasada, alvoPassou, alterar, editar, selecionada, marcar, anterior, mover, atualizado }: { o: Ocorrencia; atualizado: (o: Ocorrencia) => void; mover?: (d: -1 | 1) => void; atrasada: boolean; alvoPassou: boolean; alterar: (o: Ocorrencia, alt: Record<string, unknown>) => void; editar: () => void; selecionada: boolean; marcar: () => void; anterior?: number }) {
   const [pagando, setPagando] = useState(false)
   const st = STATUS[o.status] ?? { rotulo: o.status, cor: "" }
 
   return (
     <tr className={`border-t border-zinc-200 dark:border-zinc-800 ${atrasada ? "bg-rose-50 dark:bg-rose-950/40" : ""}`}>
       <td className="px-2 py-1.5"><input type="checkbox" checked={selecionada} onChange={marcar} /></td>
-      <td className="num px-3 py-1.5">{diaMes(o.data_alvo)}</td>
+      <td className={`num px-3 py-1.5 ${alvoPassou && !atrasada ? "font-semibold text-amber-700 dark:text-amber-400" : ""}`} title={alvoPassou && !atrasada ? "A data alvo passou, mas ainda não venceu" : ""}>{diaMes(o.data_alvo)}</td>
       <td className="num px-3 py-1.5 text-zinc-500">{diaMes(o.vencimento)}</td>
       <td className="px-3 py-1.5">
         <button className="text-left underline decoration-zinc-300 underline-offset-2 hover:decoration-zinc-600" onClick={editar}>{o.conta}</button>
