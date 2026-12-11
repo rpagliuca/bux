@@ -151,7 +151,9 @@ func (s *servidor) alterar(w http.ResponseWriter, r *http.Request) {
 		falhar(w, err)
 		return
 	}
-	responder(w, http.StatusOK, ParaJSON(o))
+	j := ParaJSON(o)
+	j.Anexos, _ = s.a.Anexos(o.ID)
+	responder(w, http.StatusOK, j)
 }
 
 func (s *servidor) gerarMes(w http.ResponseWriter, r *http.Request) {
