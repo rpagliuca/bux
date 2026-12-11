@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import { api, centavos, diaLocal, lerValor, type Ocorrencia } from "./api"
+import { api, centavos, diaLocal, lerValor, mesAtual, type Ocorrencia } from "./api"
 import { ContasHledger, Gaveta } from "./Edicao"
 
 type LinhaModelo = { conta: string; parte: string }
@@ -31,7 +31,9 @@ export function Pagar({ o, fechar, pago }: { o: Ocorrencia; fechar: () => void; 
   const modelo = useMemo(() => lerModelo(o), [o])
   const temModelo = !!o.conta_modelo
   const [valor, setValor] = useState(o.valor_centavos != null ? emReais(o.valor_centavos) : "")
-  const [data, setData] = useState(o.pago_em ?? diaLocal())
+  // Mês passado: sugere o vencimento (ou a data alvo) em vez de hoje.
+  const passado = o.competencia < mesAtual()
+  const [data, setData] = useState(o.pago_em ?? (passado ? o.vencimento ?? o.data_alvo : null) ?? diaLocal())
   const [editado, setEditado] = useState(false)
   const [linhas, setLinhas] = useState<Linha[]>(() => {
     try {
@@ -40,7 +42,8 @@ export function Pagar({ o, fechar, pago }: { o: Ocorrencia; fechar: () => void; 
     } catch { /* sem lançamento gravado */ }
     return []
   })
-  const [guardar, setGuardar] = useState(!temModelo)
+  // Guardar como modelo vem desmarcado; só vem marcado na primeira vez de uma conta ativa, no mês atual ou futuro.
+  const [guardar, setGuardar] = useState(!temModelo && o.conta_ativa && !passado)
   const [erro, setErro] = useState("")
   const total = lerValor(valor)
 
