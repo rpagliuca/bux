@@ -250,13 +250,14 @@ function Cartao({ titulo, valor, detalhe, alerta, aviso, ativo, clicar }: { titu
   )
 }
 
-// As contas do lançamento além da despesa (ou a contrapartida, no padrão).
-function resumoLancamento(o: Ocorrencia) {
+// De onde saiu o dinheiro, em palavras: a contrapartida (ou as contas do lançamento além da despesa).
+function deOnde(o: Ocorrencia) {
+  let contas = [o.contrapartida || "ativos:a conciliar"]
   try {
     const l = JSON.parse(o.lancamentos || "[]") as { conta: string }[]
-    if (l.length >= 2) return l.filter((x) => x.conta !== o.conta_hledger).map((x) => x.conta).join(", ")
+    if (l.length >= 2) contas = l.filter((x) => x.conta !== o.conta_hledger).map((x) => x.conta)
   } catch { /* padrão */ }
-  return o.contrapartida
+  return contas.map((c) => (c === "ativos:a conciliar" ? "a conferir no extrato" : c.split(":").slice(1).join(" · ") || c)).join(" + ")
 }
 
 function Linha({ o, atrasada, alvoPassou, alterar, editar, selecionada, marcar, anterior, mover, atualizado }: { o: Ocorrencia; atualizado: (o: Ocorrencia) => void; mover?: (d: -1 | 1) => void; atrasada: boolean; alvoPassou: boolean; alterar: (o: Ocorrencia, alt: Record<string, unknown>) => void; editar: () => void; selecionada: boolean; marcar: () => void; anterior?: number }) {
@@ -302,9 +303,14 @@ function Linha({ o, atrasada, alvoPassou, alterar, editar, selecionada, marcar, 
       </td>
       <td className="px-3 py-1.5">
         {o.status === "pago" ? (
-          <button className="num text-left text-xs text-zinc-500 underline decoration-zinc-300 underline-offset-2" title="Ver ou ajustar o lançamento no hledger" onClick={() => setPagando(true)}>
-            {o.pago_em ? diaMes(o.pago_em) : "sem data"} · {resumoLancamento(o)}
+          <button className="text-left text-xs" title="Ver ou ajustar de onde saiu o dinheiro (lançamento no hledger)" onClick={() => setPagando(true)}>
+            <div>{o.pago_em ? `pago em ${diaMes(o.pago_em)}` : "pago (sem data)"}</div>
+            <div className="text-zinc-500">{deOnde(o)}</div>
           </button>
+        ) : o.status === "pago_por_terceiro" ? (
+          <span className="text-xs text-zinc-500">pago por {o.pagador || "outra pessoa"}</span>
+        ) : ["sem_consumo", "cancelado", "fora_do_controle"].includes(o.status) ? (
+          <span className="text-xs text-zinc-400">—</span>
         ) : (
           o.pagador && emAberto(o.status)
             ? <button className="btn" title={`Marca como pago por ${o.pagador} (não entra na sua contabilidade)`} onClick={() => alterar(o, { status: "pago_por_terceiro" })}>{o.pagador} pagou</button>
