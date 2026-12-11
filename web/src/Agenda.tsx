@@ -56,13 +56,16 @@ export default function Agenda() {
   const aPagar = lista.filter((o) => emAberto(o.status))
   const nFaturar = aPagar.filter((o) => o.status === "a_faturar").length
   const atrasadas = aPagar.filter((o) => (vence(o) ?? "9") < hoje())
+  // Passou da data alvo (quando você queria pagar), mas ainda não venceu.
+  const passouAlvo = aPagar.filter((o) => (o.data_alvo ?? "9") < hoje() && !((vence(o) ?? "9") < hoje()))
   const em7 = diaLocal(new Date(Date.now() + 7 * 864e5))
   const acimaDoTeto = lista.filter((o) => o.conta_teto != null && o.valor_centavos != null && o.valor_centavos > o.conta_teto && o.status !== "cancelado")
   const proximas = aPagar.filter((o) => { const p = vence(o); return p != null && p >= hoje() && p <= em7 })
-  // Filtro: um status, ou um dos cartões (atrasadas, vencem em 7 dias, acima do teto).
+  // Filtro: um status, ou um dos cartões (em aberto, atrasadas, passaram do alvo, vencem em 7 dias, acima do teto).
   const filtros: Record<string, { rotulo: string; ids?: Set<number> }> = {
     aberto: { rotulo: "Em aberto", ids: new Set(aPagar.map((o) => o.id)) },
     atrasadas: { rotulo: "Atrasadas", ids: new Set(atrasadas.map((o) => o.id)) },
+    alvo: { rotulo: "Passaram do alvo", ids: new Set(passouAlvo.map((o) => o.id)) },
     em7: { rotulo: "Vencem em 7 dias", ids: new Set(proximas.map((o) => o.id)) },
     teto: { rotulo: "Acima do teto", ids: new Set(acimaDoTeto.map((o) => o.id)) },
   }
@@ -144,9 +147,10 @@ export default function Agenda() {
         </label>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
         <Cartao titulo="Em aberto" valor={centavos(soma((o) => emAberto(o.status)))} detalhe={`${aPagar.length - nFaturar} a pagar · ${nFaturar} a faturar`} ativo={filtroStatus === "aberto"} clicar={() => alternar("aberto")} />
         <Cartao titulo="Atrasadas" valor={String(atrasadas.length)} detalhe={centavos(atrasadas.reduce((s, o) => s + (o.valor_centavos ?? 0), 0))} alerta={atrasadas.length > 0} ativo={filtroStatus === "atrasadas"} clicar={() => alternar("atrasadas")} />
+        <Cartao titulo="Passaram do alvo" valor={String(passouAlvo.length)} detalhe={passouAlvo.length ? centavos(passouAlvo.reduce((t, o) => t + (o.valor_centavos ?? 0), 0)) + " · ainda no prazo" : "nada atrasado no seu plano"} aviso={passouAlvo.length > 0} ativo={filtroStatus === "alvo"} clicar={() => alternar("alvo")} />
         <Cartao titulo="Vencem em 7 dias" valor={String(proximas.length)} detalhe={centavos(proximas.reduce((s, o) => s + (o.valor_centavos ?? 0), 0))} ativo={filtroStatus === "em7"} clicar={() => alternar("em7")} />
         <Cartao titulo="Acima do teto" valor={String(acimaDoTeto.length)} detalhe={acimaDoTeto.map((o) => o.conta).join(", ") || "teto na aba Contas"} alerta={acimaDoTeto.length > 0} ativo={filtroStatus === "teto"} clicar={() => alternar("teto")} />
         <Cartao titulo="Pago" valor={centavos(soma((o) => o.status === "pago"))} detalhe={`${contagem("pago")} contas`} ativo={filtroStatus === "pago"} clicar={() => alternar("pago")} />
@@ -235,10 +239,10 @@ export default function Agenda() {
   )
 }
 
-function Cartao({ titulo, valor, detalhe, alerta, ativo, clicar }: { titulo: string; valor: string; detalhe: string; alerta?: boolean; ativo?: boolean; clicar?: () => void }) {
+function Cartao({ titulo, valor, detalhe, alerta, aviso, ativo, clicar }: { titulo: string; valor: string; detalhe: string; alerta?: boolean; aviso?: boolean; ativo?: boolean; clicar?: () => void }) {
   return (
     <button type="button" onClick={clicar} title={ativo ? "Clique de novo para ver todas" : "Clique para filtrar a lista"}
-      className={`rounded-lg border p-3 text-left transition hover:shadow-sm ${ativo ? "ring-2 ring-zinc-900 dark:ring-zinc-100" : ""} ${alerta ? "border-rose-300 bg-rose-50 dark:border-rose-800 dark:bg-rose-950" : "border-zinc-200 bg-white hover:border-zinc-400 dark:border-zinc-800 dark:bg-zinc-900"}`}>
+      className={`rounded-lg border p-3 text-left transition hover:shadow-sm ${ativo ? "ring-2 ring-zinc-900 dark:ring-zinc-100" : ""} ${alerta ? "border-rose-300 bg-rose-50 dark:border-rose-800 dark:bg-rose-950" : aviso ? "border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/40" : "border-zinc-200 bg-white hover:border-zinc-400 dark:border-zinc-800 dark:bg-zinc-900"}`}>
       <div className="text-xs uppercase text-zinc-500">{titulo}</div>
       <div className="num text-xl font-semibold">{valor}</div>
       <div className="num text-xs text-zinc-500">{detalhe}</div>
