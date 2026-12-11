@@ -278,6 +278,8 @@ function Linha({ o, atrasada, alterar, editar, selecionada, marcar, anterior, mo
           <div className="text-[10px] font-semibold text-rose-600" title="Teto definido na aba Contas">acima do teto ({centavos(o.conta_teto)})</div>
         )}
         {anterior != null && o.valor_centavos != null && anterior !== o.valor_centavos && (() => {
+          // Mês anterior zerado (sem consumo): sem porcentagem, só o valor de antes.
+          if (anterior === 0) return <div className="text-[10px] text-zinc-500" title="mês anterior: R$ 0,00">▲ antes {centavos(0)}</div>
           const d = (o.valor_centavos - anterior) / anterior
           if (Math.abs(d) < 0.05) return null
           return <div className={`text-[10px] ${Math.abs(d) >= 0.2 ? "font-semibold text-rose-600" : "text-zinc-500"}`} title={`mês anterior: ${centavos(anterior)}`}>
