@@ -148,6 +148,10 @@ func (l *Login) Proteger(proximo http.Handler) http.Handler {
 	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// O e-mail do usuário chega à API só por este cabeçalho, nunca pelo que o cliente mandou.
 		r.Header.Del(CabecalhoEmail)
+		if l.paraOConector(r) {
+			l.conector.servir.ServeHTTP(w, r)
+			return
+		}
 		if email, ok := l.emailDoCookie(r); ok {
 			r.Header.Set(CabecalhoEmail, email)
 			proximo.ServeHTTP(w, r)

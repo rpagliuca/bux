@@ -68,6 +68,13 @@ func navegar(t *testing.T, endereco string, cookie *http.Cookie) *url.URL {
 // O fluxo inteiro com o cliente OAuth do próprio go-sdk: descoberta pelo 401, registro dinâmico,
 // autorização com PKCE, troca do código e a chamada da ferramenta.
 func TestConectorFluxoCompletoComClienteDoSDK(t *testing.T) {
+	// A raiz e /mcp/ cobrem o conector cadastrado sem o /mcp ou com barra final.
+	for _, caminho := range []string{CaminhoMCP, "/", CaminhoMCP + "/"} {
+		t.Run(caminho, func(t *testing.T) { fluxoCompleto(t, caminho) })
+	}
+}
+
+func fluxoCompleto(t *testing.T, caminho string) {
 	_, srv, cookie := servidorDoConector(t)
 	oauth, err := auth.NewAuthorizationCodeHandler(&auth.AuthorizationCodeHandlerConfig{
 		DynamicClientRegistrationConfig: &auth.DynamicClientRegistrationConfig{Metadata: &oauthex.ClientRegistrationMetadata{
@@ -86,7 +93,7 @@ func TestConectorFluxoCompletoComClienteDoSDK(t *testing.T) {
 		t.Fatal(err)
 	}
 	cliente := mcp.NewClient(&mcp.Implementation{Name: "teste"}, nil)
-	sessao, err := cliente.Connect(context.Background(), &mcp.StreamableClientTransport{Endpoint: srv.URL + CaminhoMCP, OAuthHandler: oauth}, nil)
+	sessao, err := cliente.Connect(context.Background(), &mcp.StreamableClientTransport{Endpoint: srv.URL + caminho, OAuthHandler: oauth}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

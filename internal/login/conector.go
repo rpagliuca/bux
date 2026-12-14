@@ -61,6 +61,7 @@ var redirectsLiberados = []string{
 // vale uma vez. A memória se perde num reinício, e aí um refresh já usado volta a valer até expirar.
 type conector struct {
 	mcp    http.Handler
+	servir http.Handler // mcp atrás do bearer, com registro
 	mu     sync.Mutex
 	usados map[string]int64
 }
@@ -74,7 +75,8 @@ func (l *Login) rotasDoConector(mux *http.ServeMux) {
 	recurso := l.base + CaminhoMCP
 	metadados := l.base + caminhoRecursoProtegido + CaminhoMCP
 	protegido := auth.RequireBearerToken(l.verificarAcesso, &auth.RequireBearerTokenOptions{ResourceMetadataURL: metadados})
-	mux.Handle(CaminhoMCP, registrar(protegido(l.conector.mcp)))
+	l.conector.servir = registrar(protegido(l.conector.mcp))
+	mux.Handle(CaminhoMCP, l.conector.servir)
 	recursoProtegido := func(w http.ResponseWriter, _ *http.Request) {
 		responderJSON(w, http.StatusOK, map[string]any{
 			"resource":                 recurso,
@@ -253,7 +255,7 @@ func (l *Login) autorizar(w http.ResponseWriter, r *http.Request) {
 	case q.Get("code_challenge") == "" || q.Get("code_challenge_method") != "S256":
 		responder(url.Values{"error": {"invalid_request"}, "error_description": {"PKCE S256 obrigatório"}})
 		return
-	case q.Get("resource") != "" && strings.TrimRight(q.Get("resource"), "/") != l.base+CaminhoMCP:
+	case q.Get("resource") != "" && !slices.Contains([]string{l.base, l.base + CaminhoMCP}, strings.TrimRight(q.Get("resource"), "/")):
 		responder(url.Values{"error": {"invalid_target"}})
 		return
 	}
@@ -407,4 +409,15 @@ func voltarLocal(v string) string {
 		return ""
 	}
 	return v
+}
+
+// paraOConector diz se a requisição é do Claude chamando o MCP por um endereço alternativo: o
+// conector cadastrado sem o /mcp no fim (a raiz) ou com barra final. Sem isso, a chamada cai no
+// login por cookie, volta 401 e o Claude fica renovando o token sem nunca chegar ao MCP.
+func (l *Login) paraOConector(r *http.Request) bool {
+	if l.conector == nil || (r.URL.Path != "/" && r.URL.Path != CaminhoMCP+"/") {
+		return false
+	}
+	// O app web nunca faz POST na raiz: POST ali, ou qualquer chamada com bearer, é do conector.
+	return r.Method == http.MethodPost || strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ")
 }
