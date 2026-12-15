@@ -19,13 +19,21 @@ const instrucoes = `bux: finanças pessoais sobre o hledger. A agenda (contas re
 Status: a_faturar (a conta ainda não chegou: valor estimado; informar o valor a torna a_pagar), a_pagar (conta chegou, valor conhecido), pago, sem_consumo, pago_por_terceiro, cancelado, previsao, desconhecido, em_cancelamento (pediu para cancelar; pode vir residual), em_contratacao (cobrança pode começar), fora_do_controle (no mês, a conta é de outra pessoa: some da agenda). pago_por_terceiro é para acompanhar quem paga (duplo controle).
 Rotina: a agenda do mês atual e do próximo é criada sozinha; ao pagar, marcar_pago com o valor real e a data (gera a transação no hledger com a tag bux:<id>). "O que vence esta semana?": agenda com status a_pagar,a_faturar e o mês atual. A agenda gerada nasce a_faturar. Relatórios: relatorio_hledger (bal, is, bs, cf, reg...), só leitura.
 Lançar conta nova ou avulsa num mês: lancar_conta; contas recorrentes: criar_conta, alterar_conta; apagar um lançamento: apagar_ocorrencia. Toda alteração (de qualquer origem) fica no historico com as versões dos objetos. Nada se desfaz: restaurar_versao põe um objeto como estava logo depois de um evento; voltar_ao_ponto põe tudo como estava num momento (simule antes e mostre o plano). Extratos: importar_extrato (simular primeiro); conciliacao pareia agenda e extrato.
-Ao pagar, o lançamento no hledger segue o modelo da conta (campo modelo: [{conta, parte}], parte "100%", "-40%", "R$ 10,00" ou "" para fechar em zero); para um lançamento diferente, mande lancamentos [{conta, valor_centavos}]. O campo pagador é só informativo. Ao alterar algo, diga o que ficou gravado (conta, mês, status, valor, lançamento).`
+Ao pagar, o lançamento no hledger segue o modelo da conta (campo modelo: [{conta, parte}], parte "100%", "-40%", "R$ 10,00" ou "" para fechar em zero); para um lançamento diferente, mande lancamentos [{conta, valor_centavos}]. O campo pagador é só informativo. Ao alterar algo, diga o que ficou gravado (conta, mês, status, valor, lançamento).
+Anexos (boleto, fatura, comprovante) por ocorrência: listar_anexos, anexar (caminho local ou base64), baixar_anexo, remover_anexo; antes de anexar, veja se o mesmo documento já está lá com outro nome.`
 
 // Ferramentas guarda o app.
-type Ferramentas struct{ a *app.App }
+type Ferramentas struct {
+	a *app.App
+	// local: MCP por stdio na máquina do bux; só então as ferramentas leem e gravam caminhos do disco.
+	local bool
+}
 
-// Novo cria as ferramentas.
+// Novo cria as ferramentas do conector remoto (sem acesso a caminhos do disco).
 func Novo(a *app.App) *Ferramentas { return &Ferramentas{a: a} }
+
+// NovoLocal cria as ferramentas do MCP por stdio, que podem ler e gravar caminhos do disco.
+func NovoLocal(a *app.App) *Ferramentas { return &Ferramentas{a: a, local: true} }
 
 // Servidor monta o servidor MCP.
 func (f *Ferramentas) Servidor() *mcp.Server {
@@ -48,6 +56,10 @@ func (f *Ferramentas) Servidor() *mcp.Server {
 	mcp.AddTool(s, &mcp.Tool{Name: "voltar_ao_ponto", Description: "Versão global: põe tudo o que mudou depois de um evento (id) ou de um instante (quando, RFC 3339) como estava ali. Use simular=true primeiro e mostre o plano; recusa se algum evento posterior não tiver versão guardada. Para reverter, volte ao ponto de antes dele."}, f.voltar)
 	mcp.AddTool(s, &mcp.Tool{Name: "lancar_transacao", Description: "Grava uma transação livre do hledger em manual.journal (transferência entre contas, compra de ativo, saldo inicial, ajuste): data AAAA-MM-DD, descrição e lançamentos [{conta, valor_centavos}]; os valores somam zero ou um fica sem valor. Conferida com hledger check antes de gravar. comentario vira tags do hledger ('origem:123, x:y'): use para marcar de onde a transação veio e achar depois (relatorio_hledger print tag:origem=123)."}, f.lancarTransacao)
 	mcp.AddTool(s, &mcp.Tool{Name: "remover_transacao", Description: "Tira do manual.journal a transação livre que tem a tag no comentário do cabeçalho (como 'origem:123', posta em lancar_transacao pelo campo comentario). Para corrigir uma transação, remova e lance de novo. Fica no histórico."}, f.removerTransacao)
+	mcp.AddTool(s, &mcp.Tool{Name: "listar_anexos", Description: "Lista os anexos (boleto, fatura, comprovante) de uma ocorrência: nome e tamanho. A agenda também traz os nomes no campo anexos."}, f.listarAnexos)
+	mcp.AddTool(s, &mcp.Tool{Name: "anexar", Description: "Anexa um documento (até 20 MB) a uma ocorrência (id da agenda): de um caminho local (só no MCP local) ou de conteudo_base64. nome é o nome do arquivo no bux (padrão: o do caminho); um anexo de mesmo nome é substituído. Fica no historico."}, f.anexar)
+	mcp.AddTool(s, &mcp.Tool{Name: "baixar_anexo", Description: "Devolve um anexo de uma ocorrência: no MCP local, o caminho do arquivo (salvar_em copia para outro caminho; conteudo=true traz também o base64); no conector remoto, o conteúdo em base64."}, f.baixarAnexo)
+	mcp.AddTool(s, &mcp.Tool{Name: "remover_anexo", Description: "Remove um anexo de uma ocorrência (continua no histórico do git dos dados). Fica no historico."}, f.removerAnexo)
 	mcp.AddTool(s, &mcp.Tool{Name: "baixar_a_conciliar", Description: "Zera o saldo de 'ativos:a conciliar' acumulado antes de uma data (AAAA-MM-DD), contra patrimônio:pagamentos sem extrato: para pagamentos de antes de haver extratos importados, que nunca vão parear. Grava em manual.journal."}, f.baixa)
 	return s
 }

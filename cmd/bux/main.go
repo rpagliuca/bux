@@ -213,7 +213,7 @@ func rodarMCP(args []string) error {
 		return err
 	}
 	defer a.Fechar()
-	return ferramentas.Novo(a).Servidor().Run(context.Background(), &mcp.StdioTransport{})
+	return ferramentas.NovoLocal(a).Servidor().Run(context.Background(), &mcp.StdioTransport{})
 }
 
 func importarExtrato(args []string) error {
