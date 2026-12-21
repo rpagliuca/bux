@@ -29,6 +29,16 @@ export function Gaveta({ titulo, fechar, children }: { titulo: string; fechar: (
 
 const CAMPOS: [keyof Ocorrencia, string][] = [["vencimento", "Vencimento"], ["data_alvo", "Data alvo (quando você quer pagar)"], ["pago_em", "Pago em"]]
 
+/** Observações da conta recorrente (instruções de pagamento), que valem para todos os meses; editam-se na aba Contas. */
+export function InstrucoesDaConta({ o }: { o: Ocorrencia }) {
+  if (!o.conta_observacoes) return null
+  return (
+    <div className="my-0.5 border-l-2 border-sky-400 pl-2 text-xs text-zinc-700 dark:text-zinc-300" title="Observações da conta, iguais em todos os meses; edite na aba Contas">
+      <div className="whitespace-pre-wrap break-words">{o.conta_observacoes}</div>
+    </div>
+  )
+}
+
 /** Editor de todos os campos de uma conta no mês, com o histórico dela. */
 export function EditarOcorrencia({ o, fechar, salvo }: { o: Ocorrencia; fechar: () => void; salvo: (o: Ocorrencia | null) => void }) {
   const [f, setF] = useState({
@@ -68,6 +78,7 @@ export function EditarOcorrencia({ o, fechar, salvo }: { o: Ocorrencia; fechar: 
     <Gaveta titulo={`${o.conta} · ${nomeMes(o.competencia)}`} fechar={fechar}>
       <div className="space-y-3" onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT" && salvar()}>
         <p className="font-mono text-xs text-zinc-500">{o.conta_hledger}{o.situacao_original && ` · planilha: ${o.situacao_original}`} · origem {o.origem || "?"}</p>
+        <InstrucoesDaConta o={o} />
         <div className="grid grid-cols-2 gap-3">
           {CAMPOS.map(([k, r]) => (
             <label key={k}><span className="rotulo">{r}</span><input type="date" className="campo" value={f[k as keyof typeof f]} onChange={muda(k as keyof typeof f)} /></label>
@@ -82,7 +93,7 @@ export function EditarOcorrencia({ o, fechar, salvo }: { o: Ocorrencia; fechar: 
         </div>
         <label className="block"><span className="rotulo">Contrapartida (de onde sai o dinheiro, no hledger)</span>
           <input className="campo font-mono" list="contas-hledger" value={f.contrapartida} onChange={muda("contrapartida")} placeholder="ativos:a conciliar" /></label>
-        <label className="block"><span className="rotulo">Observação</span><textarea className="campo" rows={2} value={f.observacao} onChange={muda("observacao")} /></label>
+        <label className="block"><span className="rotulo">Observação deste mês</span><textarea className="campo" rows={2} value={f.observacao} onChange={muda("observacao")} /></label>
         <Anexos o={o} atualizado={(n) => salvo(n)} />
         {erro && <p className="text-sm text-rose-600">{erro}</p>}
         <div className="flex gap-2">

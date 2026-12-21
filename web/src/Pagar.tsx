@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react"
 import { api, centavos, diaLocal, lerValor, mesAtual, type Ocorrencia } from "./api"
-import { ContasHledger, Gaveta } from "./Edicao"
+import { ContasHledger, Gaveta, InstrucoesDaConta } from "./Edicao"
 
 type LinhaModelo = { conta: string; parte: string }
 type Linha = { conta: string; valor: string; fecha: boolean } // fecha: a linha que completa o zero
@@ -83,6 +83,7 @@ export function Pagar({ o, fechar, pago }: { o: Ocorrencia; fechar: () => void; 
     <Gaveta titulo={`Pagar ${o.conta} (${o.competencia})`} fechar={fechar}>
       <ContasHledger />
       <div className="space-y-3 text-sm">
+        <InstrucoesDaConta o={o} />
         <div className="grid grid-cols-2 gap-2">
           <label className="rotulo">Valor pago<input className="campo num" value={valor} autoFocus onChange={(e) => setValor(e.target.value)} /></label>
           <label className="rotulo">Data<input type="date" className="campo" value={data} onChange={(e) => setData(e.target.value)} /></label>
