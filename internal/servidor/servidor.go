@@ -75,27 +75,29 @@ func falhar(w http.ResponseWriter, err error) {
 
 // OcorrenciaJSON é a ocorrência como a API devolve.
 type OcorrenciaJSON struct {
-	ID            int64    `json:"id"`
-	ContaID       int64    `json:"conta_id"`
-	Conta         string   `json:"conta"`
-	ContaHledger  string   `json:"conta_hledger"`
-	Competencia   string   `json:"competencia"`
-	Vencimento    *string  `json:"vencimento"`
-	DataAlvo      *string  `json:"data_alvo"`
-	ValorCentavos *int64   `json:"valor_centavos"`
-	Status        string   `json:"status"`
-	Pagador       string   `json:"pagador"`
-	Contrapartida string   `json:"contrapartida"`
-	Situacao      string   `json:"situacao_original"`
-	PagoEm        *string  `json:"pago_em"`
-	Origem        string   `json:"origem"`
-	Observacao    string   `json:"observacao"`
-	ContaTeto     *int64   `json:"conta_teto"`
-	ContaOrdem    int      `json:"conta_ordem"`
-	ContaModelo   string   `json:"conta_modelo"`
-	ContaAtiva    bool     `json:"conta_ativa"`
-	Lancamentos   string   `json:"lancamentos"`
-	Anexos        []string `json:"anexos,omitempty"`
+	ID            int64   `json:"id"`
+	ContaID       int64   `json:"conta_id"`
+	Conta         string  `json:"conta"`
+	ContaHledger  string  `json:"conta_hledger"`
+	Competencia   string  `json:"competencia"`
+	Vencimento    *string `json:"vencimento"`
+	DataAlvo      *string `json:"data_alvo"`
+	ValorCentavos *int64  `json:"valor_centavos"`
+	Status        string  `json:"status"`
+	Pagador       string  `json:"pagador"`
+	Contrapartida string  `json:"contrapartida"`
+	Situacao      string  `json:"situacao_original"`
+	PagoEm        *string `json:"pago_em"`
+	Origem        string  `json:"origem"`
+	Observacao    string  `json:"observacao"`
+	ContaTeto     *int64  `json:"conta_teto"`
+	ContaOrdem    int     `json:"conta_ordem"`
+	ContaModelo   string  `json:"conta_modelo"`
+	ContaAtiva    bool    `json:"conta_ativa"`
+	Lancamentos   string  `json:"lancamentos"`
+	// ContaObservacoes são as observações da conta recorrente (instruções de pagamento).
+	ContaObservacoes string   `json:"conta_observacoes,omitempty"`
+	Anexos           []string `json:"anexos,omitempty"`
 }
 
 func data(t *time.Time) *string {
@@ -111,7 +113,7 @@ func ParaJSON(o banco.Ocorrencia) OcorrenciaJSON {
 	return OcorrenciaJSON{ID: o.ID, ContaID: o.ContaID, Conta: o.ContaNome, ContaHledger: o.ContaHledger, Competencia: o.Competencia,
 		Vencimento: data(o.Vencimento), DataAlvo: data(o.DataAlvo), ValorCentavos: o.ValorCentavos, Status: o.Status,
 		Pagador: o.Pagador, Contrapartida: o.Contrapartida, Situacao: o.SituacaoOriginal, PagoEm: data(o.PagoEm),
-		Origem: o.Origem, Observacao: o.Observacao, ContaTeto: o.ContaTeto, ContaOrdem: o.ContaOrdem, ContaModelo: o.ContaModelo, ContaAtiva: o.ContaAtiva, Lancamentos: o.Lancamentos}
+		Origem: o.Origem, Observacao: o.Observacao, ContaTeto: o.ContaTeto, ContaOrdem: o.ContaOrdem, ContaModelo: o.ContaModelo, ContaAtiva: o.ContaAtiva, ContaObservacoes: o.ContaObservacoes, Lancamentos: o.Lancamentos}
 }
 
 func (s *servidor) ocorrencias(w http.ResponseWriter, r *http.Request) {

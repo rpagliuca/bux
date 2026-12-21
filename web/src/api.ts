@@ -18,6 +18,7 @@ export type Ocorrencia = {
   conta_ordem: number
   conta_modelo: string
   conta_ativa: boolean
+  conta_observacoes?: string
   lancamentos: string
   anexos?: string[]
 }

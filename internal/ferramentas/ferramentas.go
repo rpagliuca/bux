@@ -38,12 +38,12 @@ func NovoLocal(a *app.App) *Ferramentas { return &Ferramentas{a: a, local: true}
 // Servidor monta o servidor MCP.
 func (f *Ferramentas) Servidor() *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "bux", Version: "0.1.0"}, &mcp.ServerOptions{Instructions: instrucoes})
-	mcp.AddTool(s, &mcp.Tool{Name: "agenda", Description: "Lista ocorrências da agenda (conta num mês), filtrando por competência AAAA-MM (de/ate), status e trecho do nome da conta. Sem filtro de mês, usa o mês atual."}, f.agenda)
+	mcp.AddTool(s, &mcp.Tool{Name: "agenda", Description: "Lista ocorrências da agenda (conta num mês), filtrando por competência AAAA-MM (de/ate), status e trecho do nome da conta. Sem filtro de mês, usa o mês atual. conta_observacoes traz as instruções de pagamento da conta; observacao é só daquele mês."}, f.agenda)
 	mcp.AddTool(s, &mcp.Tool{Name: "resumo_do_mes", Description: "Contagem e soma por status de uma competência, com quantas a_pagar ou a_faturar estão atrasadas e quantas vencem em 7 dias."}, f.resumo)
 	mcp.AddTool(s, &mcp.Tool{Name: "marcar_pago", Description: "Marca uma ocorrência como paga, com o valor real (centavos) e a data do pagamento (AAAA-MM-DD; padrão hoje). Gera a transação no hledger."}, f.marcarPago)
 	mcp.AddTool(s, &mcp.Tool{Name: "alterar_ocorrencia", Description: "Altera status, valor (centavos), data de pagamento, vencimento, data alvo, pagador (quem paga quando não é o dono), contrapartida (conta do hledger de onde saiu o dinheiro) ou observação de uma ocorrência. Datas em AAAA-MM-DD; \"\" limpa."}, f.alterar)
 	mcp.AddTool(s, &mcp.Tool{Name: "gerar_mes", Description: "Cria as ocorrências de uma competência (AAAA-MM; só o mês atual ou o próximo) para as contas ativas que ainda não a têm, com o último valor como estimativa. O servidor já faz isso sozinho de hora em hora."}, f.gerarMes)
-	mcp.AddTool(s, &mcp.Tool{Name: "listar_contas", Description: "Lista as contas recorrentes (boletos, faturas), com conta do hledger, dias de vencimento e alvo e se está ativa."}, f.contas)
+	mcp.AddTool(s, &mcp.Tool{Name: "listar_contas", Description: "Lista as contas recorrentes (boletos, faturas), com conta do hledger, dias de vencimento e alvo, se está ativa, tags, teto e observacoes (instruções de pagamento: para quem, PIX, banco)."}, f.contas)
 	mcp.AddTool(s, &mcp.Tool{Name: "relatorio_hledger", Description: "Roda um relatório do hledger, só leitura: comando (bal, is, bs, cf, reg, aregister, print, accounts, stats, payees, tags, activity...) e args (consulta e opções, como 'despesas --depth 3 -M -b 2025'). Devolve o texto."}, f.relatorio)
 	mcp.AddTool(s, &mcp.Tool{Name: "importar_extrato", Description: "Importa um extrato CSV com hledger import, usando as regras regras/<conta>.rules do diretório de dados; não duplica o que já foi importado. Use simular=true primeiro para ver as transações."}, f.importar)
 	mcp.AddTool(s, &mcp.Tool{Name: "conciliacao", Description: "Pareia pagamentos da agenda com lançamentos de extrato pela conta de passagem 'ativos:a conciliar' (mesmo valor, até N dias). Mostra os pares, o que só está na agenda (falta extrato ou foi pago por outro meio) e o que só está no extrato (despesa sem conta na agenda)."}, f.conciliacao)
@@ -295,6 +295,7 @@ type ContaMCP struct {
 	Ativa         bool   `json:"ativa"`
 	Tags          string `json:"tags,omitempty"`
 	TetoCentavos  *int64 `json:"teto_centavos,omitempty"`
+	Observacoes   string `json:"observacoes,omitempty"`
 }
 
 // Contas embrulha a lista.
@@ -312,7 +313,7 @@ func (f *Ferramentas) contas(_ context.Context, _ *mcp.CallToolRequest, in SoAti
 	out := Contas{Contas: []ContaMCP{}}
 	for _, c := range l {
 		if c.Ativa || in.Todas {
-			out.Contas = append(out.Contas, ContaMCP{c.ID, c.Nome, c.ContaHledger, c.DiaVencimento, c.DiaAlvo, c.Ativa, c.Tags, c.TetoCentavos})
+			out.Contas = append(out.Contas, ContaMCP{c.ID, c.Nome, c.ContaHledger, c.DiaVencimento, c.DiaAlvo, c.Ativa, c.Tags, c.TetoCentavos, c.Observacoes})
 		}
 	}
 	return nil, out, err

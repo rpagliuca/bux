@@ -1,7 +1,7 @@
 import { Pagar } from "./Pagar"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { api, centavos, diaLocal, emAberto, mesAtual, nomeMes, somarMes, STATUS, type Ocorrencia } from "./api"
-import { EditarOcorrencia, LancarConta } from "./Edicao"
+import { EditarOcorrencia, InstrucoesDaConta, LancarConta } from "./Edicao"
 
 const hoje = () => diaLocal()
 const prazo = (o: Ocorrencia) => o.data_alvo ?? o.vencimento
@@ -77,7 +77,7 @@ export default function Agenda() {
     const b = busca.trim().toLowerCase()
     const l = lista.filter((o) => (mostrarInativas || !!filtroStatus || !["cancelado", "fora_do_controle"].includes(o.status))
       && passa(o)
-      && (!b || `${o.conta} ${o.conta_hledger} ${o.observacao} ${o.pagador}`.toLowerCase().includes(b)))
+      && (!b || `${o.conta} ${o.conta_hledger} ${o.observacao} ${o.conta_observacoes ?? ""} ${o.pagador}`.toLowerCase().includes(b)))
     // Ordem escolhida (nunca pelo status): mudar o status não move a linha.
     const porData = (a: Ocorrencia, b: Ocorrencia) => (prazo(a) ?? "9").localeCompare(prazo(b) ?? "9") || (a.vencimento ?? "9").localeCompare(b.vencimento ?? "9") || a.conta_ordem - b.conta_ordem || a.conta.localeCompare(b.conta) || a.id - b.id
     const variacao = (o: Ocorrencia) => { const v = anterior.get(o.conta_id); return v && o.valor_centavos != null ? Math.abs(o.valor_centavos - v) / v : -1 }
@@ -319,7 +319,8 @@ function Linha({ o, atrasada, alvoPassou, alterar, editar, selecionada, marcar, 
         {pagando && <Pagar o={o} fechar={() => setPagando(false)} pago={(n) => atualizado(n)} />}
       </td>
       <td className="min-w-48 max-w-80 px-3 py-1.5 text-xs text-zinc-500">
-        <div className="whitespace-pre-wrap break-words">{o.observacao || "—"}</div>
+        {(o.observacao || !o.conta_observacoes) && <div className="whitespace-pre-wrap break-words">{o.observacao || "—"}</div>}
+        <InstrucoesDaConta o={o} />
         {!!o.anexos?.length && <div className="text-zinc-400">{o.anexos.length === 1 ? "1 anexo" : `${o.anexos.length} anexos`}</div>}
       </td>
     </tr>

@@ -144,6 +144,7 @@ type Ocorrencia struct {
 	ContaOrdem       int
 	ContaModelo      string
 	ContaAtiva       bool
+	ContaObservacoes string // observações da conta recorrente (instruções de pagamento), iguais em todos os meses
 	Lancamentos      string // JSON [{conta, valor_centavos}]; vazio = conta_hledger contra contrapartida
 	Competencia      string
 	Vencimento       *time.Time
@@ -236,7 +237,7 @@ type Filtro struct {
 
 // Ocorrencias lista ocorrências em ordem de competência e de conta.
 func (b *Banco) Ocorrencias(f Filtro) ([]Ocorrencia, error) {
-	q := `SELECT o.id, o.conta_id, c.nome, c.conta_hledger, c.tags, c.teto_centavos, c.ordem, c.modelo, c.ativa, o.competencia, o.vencimento, o.data_alvo,
+	q := `SELECT o.id, o.conta_id, c.nome, c.conta_hledger, c.tags, c.teto_centavos, c.ordem, c.modelo, c.ativa, c.observacoes, o.competencia, o.vencimento, o.data_alvo,
 			o.valor_centavos, o.status, o.pagador, o.contrapartida, o.situacao_original, o.pago_em, o.origem, o.observacao, o.lancamentos
 		FROM ocorrencias o JOIN contas c ON c.id = o.conta_id WHERE 1=1`
 	var args []any
@@ -273,7 +274,7 @@ func (b *Banco) Ocorrencias(f Filtro) ([]Ocorrencia, error) {
 		var o Ocorrencia
 		var venc, alvo, pago sql.NullString
 		var valor sql.NullInt64
-		if err := rows.Scan(&o.ID, &o.ContaID, &o.ContaNome, &o.ContaHledger, &o.ContaTags, &o.ContaTeto, &o.ContaOrdem, &o.ContaModelo, &o.ContaAtiva, &o.Competencia, &venc, &alvo,
+		if err := rows.Scan(&o.ID, &o.ContaID, &o.ContaNome, &o.ContaHledger, &o.ContaTags, &o.ContaTeto, &o.ContaOrdem, &o.ContaModelo, &o.ContaAtiva, &o.ContaObservacoes, &o.Competencia, &venc, &alvo,
 			&valor, &o.Status, &o.Pagador, &o.Contrapartida, &o.SituacaoOriginal, &pago, &o.Origem, &o.Observacao, &o.Lancamentos); err != nil {
 			return nil, err
 		}
@@ -573,7 +574,7 @@ type Mes struct {
 	Contas      int    `json:"contas"`
 	Previsto    int64  `json:"previsto"` // tudo que você paga: a pagar + pago + previsões e afins
 	Pago        int64  `json:"pago"`
-	APagar      int64  `json:"a_pagar"` // a pagar + a faturar
+	APagar      int64  `json:"a_pagar"`   // a pagar + a faturar
 	Terceiros   int64  `json:"terceiros"` // pago por terceiro
 	NAPagar     int    `json:"n_a_pagar"`
 }
